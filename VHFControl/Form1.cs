@@ -24,6 +24,7 @@ namespace VHFControl
         private Label labelPort;
         private Label labelBaud;
         private TextBox textBoxStatus; // 상태 표시용 텍스트박스 추가
+        private CheckBox checkBoxHexSend; // HEX 배열 송신용 체크박스 추가
 
         public Form1()
         {
@@ -40,7 +41,7 @@ namespace VHFControl
         private void InitializeFormAndControls()
         {
             this.Text = "Serial HEX 통신";
-            this.Size = new Size(900, 500);
+            this.Size = new Size(1000, 600);
             this.StartPosition = FormStartPosition.CenterScreen;
 
             // 포트 라벨
@@ -77,7 +78,7 @@ namespace VHFControl
                 Size = new Size(100, 24),
                 DropDownStyle = ComboBoxStyle.DropDownList
             };
-            comboBoxBaud.Items.AddRange(new object[] { "9600", "38400", "115200" });
+            comboBoxBaud.Items.AddRange(new object[] { "4800", "9600", "38400", "115200" });
             comboBoxBaud.SelectedIndex = 0;
             this.Controls.Add(comboBoxBaud);
 
@@ -105,7 +106,7 @@ namespace VHFControl
             textBoxStatus = new TextBox
             {
                 Location = new Point(580, 10),
-                Size = new Size(270, 28),
+                Size = new Size(370, 28),
                 ReadOnly = true,
                 Font = new Font("Consolas", 10),
                 ForeColor = Color.Blue
@@ -134,7 +135,7 @@ namespace VHFControl
             textBoxReceived = new TextBox
             {
                 Location = new Point(20, 75),
-                Size = new Size(400, 320),
+                Size = new Size(400, 380),
                 Multiline = true,
                 ReadOnly = true,
                 ScrollBars = ScrollBars.Vertical,
@@ -146,7 +147,7 @@ namespace VHFControl
             textBoxSent = new TextBox
             {
                 Location = new Point(460, 75),
-                Size = new Size(400, 320),
+                Size = new Size(400, 380),
                 Multiline = true,
                 ReadOnly = true,
                 ScrollBars = ScrollBars.Vertical,
@@ -158,15 +159,16 @@ namespace VHFControl
             labelInput = new Label
             {
                 Text = "입력 데이터",
-                Location = new Point(20, 410),
-                Size = new Size(80, 20)
+                Location = new Point(20, 470),
+                Size = new Size(80, 20),
+                Font = new Font("Consolas", 10)
             };
             this.Controls.Add(labelInput);
 
             // 입력 TextBox
             textBoxInput = new TextBox
             {
-                Location = new Point(100, 405),
+                Location = new Point(100, 465),
                 Size = new Size(640, 30),
                 Font = new Font("Consolas", 10)
             };
@@ -177,11 +179,32 @@ namespace VHFControl
             buttonWrite = new Button
             {
                 Text = "입력",
-                Location = new Point(760, 405),
-                Size = new Size(100, 30)
+                Location = new Point(760, 465),
+                Size = new Size(100, 30),
+                Font = new Font("Consolas", 10)
             };
             buttonWrite.Click += buttonWrite_Click;
             this.Controls.Add(buttonWrite);
+
+            // 송신방식 라벨
+            Label labelHexSend = new Label
+            {
+                Text = "송신 방식:",
+                Location = new Point(20, 505),
+                Size = new Size(80, 24),
+                Font = new Font("Consolas", 10)
+            };
+            this.Controls.Add(labelHexSend);
+
+            // HEX 송신 체크박스
+            checkBoxHexSend = new CheckBox
+            {
+                Text = "HEX 배열로 송신",
+                Location = new Point(100, 505),
+                Size = new Size(140, 24),
+                Font = new Font("Consolas", 10)
+            };
+            this.Controls.Add(checkBoxHexSend);
         }
 
         // 입력 데이터 텍스트박스에서 엔터키로 전송
@@ -264,15 +287,19 @@ namespace VHFControl
                 try
                 {
                     string input = textBoxInput.Text.Trim();
-                    if (input.StartsWith("0x") || input.StartsWith("0X"))
+                    if (checkBoxHexSend.Checked)
                     {
-                        // HEX 입력: "0x41 0x42 0x43" 등
+                        // HEX 배열로 송신
                         byte[] data = ParseHexInput(input);
                         serialPort.Write(data, 0, data.Length);
 
                         // 송신 히스토리 기록 (HEX + ASCII, 0x포함)
                         string hexString = string.Join(" ", Array.ConvertAll(data, b => $"0x{b:X2}"));
-                        string asciiString = System.Text.Encoding.ASCII.GetString(data);
+                        string asciiString = "";
+                        foreach (byte b in data)
+                        {
+                            asciiString += (b >= 32 && b <= 126) ? (char)b : '.';
+                        }
                         textBoxSent.AppendText(hexString + Environment.NewLine + asciiString + Environment.NewLine);
                         textBoxSent.SelectionStart = textBoxSent.Text.Length;
                         textBoxSent.ScrollToCaret();
@@ -283,8 +310,14 @@ namespace VHFControl
                         byte[] data = System.Text.Encoding.ASCII.GetBytes(input);
                         serialPort.Write(data, 0, data.Length);
 
-                        // 송신 히스토리 기록 (ASCII만)
-                        textBoxSent.AppendText(input + Environment.NewLine);
+                        // 송신 히스토리 기록 (HEX + ASCII, 0x포함)
+                        string hexString = string.Join(" ", Array.ConvertAll(data, b => $"0x{b:X2}"));
+                        string asciiString = "";
+                        foreach (byte b in data)
+                        {
+                            asciiString += (b >= 32 && b <= 126) ? (char)b : '.';
+                        }
+                        textBoxSent.AppendText(hexString + Environment.NewLine + asciiString + Environment.NewLine);
                         textBoxSent.SelectionStart = textBoxSent.Text.Length;
                         textBoxSent.ScrollToCaret();
                     }
