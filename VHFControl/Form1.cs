@@ -29,7 +29,7 @@ namespace VHFControl
         public Form1()
         {
             base.SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
-            InitializeComponent();
+            InitializeFormAndControls();
 
             serialPort = new SerialPort();
             serialPort.DataReceived += SerialPort_DataReceived;
@@ -218,12 +218,12 @@ namespace VHFControl
 
         private void RefreshPortList()
         {
-            comboBoxComPort.Items.Clear();
+            comboBoxPort.Items.Clear();
             string[] ports = SerialPort.GetPortNames();
             Array.Sort(ports);
-            comboBoxComPort.Items.AddRange(ports);
+            comboBoxPort.Items.AddRange(ports);
             if (ports.Length > 0)
-                comboBoxComPort.SelectedIndex = 0;
+                comboBoxPort.SelectedIndex = 0;
         }
 
         private void buttonOpen_Click(object sender, EventArgs e)
@@ -234,21 +234,21 @@ namespace VHFControl
                 textBoxStatus.Text = "이미 포트가 열려 있습니다.";
                 return;
             }
-            if (comboBoxComPort.SelectedItem == null)
+            if (comboBoxPort.SelectedItem == null)
             {
                 MessageBox.Show("COM 포트를 선택하세요.");
                 textBoxStatus.Text = "COM 포트를 선택하세요.";
                 return;
             }
-            if (comboBoxBaudRate.SelectedItem == null)
+            if (comboBoxBaud.SelectedItem == null)
             {
                 MessageBox.Show("Baudrate를 선택하세요.");
                 textBoxStatus.Text = "Baudrate를 선택하세요.";
                 return;
             }
 
-            serialPort.PortName = comboBoxComPort.SelectedItem.ToString();
-            serialPort.BaudRate = int.Parse(comboBoxBaudRate.SelectedItem.ToString());
+            serialPort.PortName = comboBoxPort.SelectedItem.ToString();
+            serialPort.BaudRate = int.Parse(comboBoxBaud.SelectedItem.ToString());
             serialPort.Parity = Parity.None;
             serialPort.DataBits = 8;
             serialPort.StopBits = StopBits.One;
@@ -286,40 +286,30 @@ namespace VHFControl
                 try
                 {
                     string input = textBoxInput.Text.Trim();
+                    byte[] data = null;
                     if (checkBoxHexSend.Checked)
                     {
                         // HEX 배열로 송신
-                        byte[] data = ParseHexInput(input);
-                        serialPort.Write(data, 0, data.Length);
-
-                        // 송신 히스토리 기록 (HEX + ASCII, 0x포함)
-                        string hexString = string.Join(" ", Array.ConvertAll(data, b => $"0x{b:X2}"));
-                        string asciiString = "";
-                        foreach (byte b in data)
-                        {
-                            asciiString += (b >= 32 && b <= 126) ? (char)b : '.';
-                        }
-                        textBoxSent.AppendText(hexString + Environment.NewLine + asciiString + Environment.NewLine);
-                        textBoxSent.SelectionStart = textBoxSent.Text.Length;
-                        textBoxSent.ScrollToCaret();
+                        data = ParseHexInput(input);
                     }
                     else
                     {
+                        // ASCII 입력
                         data = System.Text.Encoding.ASCII.GetBytes(input);
                     }
-                    serialPort.Write(data, 0, data.Length);
 
-                        // 송신 히스토리 기록 (HEX + ASCII, 0x포함)
-                        string hexString = string.Join(" ", Array.ConvertAll(data, b => $"0x{b:X2}"));
-                        string asciiString = "";
-                        foreach (byte b in data)
-                        {
-                            asciiString += (b >= 32 && b <= 126) ? (char)b : '.';
-                        }
-                        textBoxSent.AppendText(hexString + Environment.NewLine + asciiString + Environment.NewLine);
-                        textBoxSent.SelectionStart = textBoxSent.Text.Length;
-                        textBoxSent.ScrollToCaret();
+                    // 송신 히스토리 기록 (HEX + ASCII, 0x포함)
+                    string hexString = string.Join(" ", Array.ConvertAll(data, b => $"0x{b:X2}"));
+                    string asciiString = "";
+                    foreach (byte b in data)
+                    {
+                        asciiString += (b >= 32 && b <= 126) ? (char)b : '.';
                     }
+                    textBoxSent.AppendText(hexString + Environment.NewLine + asciiString + Environment.NewLine);
+                    textBoxSent.SelectionStart = textBoxSent.Text.Length;
+                    textBoxSent.ScrollToCaret();
+
+                    serialPort.Write(data, 0, data.Length);
                 }
                 catch (Exception ex)
                 {
@@ -340,9 +330,9 @@ namespace VHFControl
                 foreach (byte b in buffer)
                     asciiString += (b >= 32 && b <= 126) ? (char)b : '.';
                 string hexString = "[" + string.Join(" ", Array.ConvertAll(buffer, b => $"0x{b:X2}")) + "]";
-                textBoxReceive.AppendText(asciiString + Environment.NewLine + hexString + Environment.NewLine);
-                textBoxReceive.SelectionStart = textBoxReceive.Text.Length;
-                textBoxReceive.ScrollToCaret();
+                textBoxReceived.AppendText(asciiString + Environment.NewLine + hexString + Environment.NewLine);
+                textBoxReceived.SelectionStart = textBoxReceived.Text.Length;
+                textBoxReceived.ScrollToCaret();
             });
         }
 
