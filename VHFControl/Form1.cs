@@ -16,6 +16,7 @@ namespace VHFControl
         private Button buttonOpen;
         private Button buttonClose;
         private Button buttonWrite;
+        private Button buttonPowerOn;
         private Label labelReceived;
         private Label labelSent;
         private Label labelInput;
@@ -25,6 +26,10 @@ namespace VHFControl
         private Label labelBaud;
         private TextBox textBoxStatus; // 상태 표시용 텍스트박스 추가
         private CheckBox checkBoxHexSend; // HEX 배열 송신용 체크박스 추가
+        private TextBox textBoxID1;
+        private TextBox textBoxID2;
+        private Label labelID1;
+        private Label labelID2;
 
         public Form1()
         {
@@ -40,14 +45,14 @@ namespace VHFControl
         private void InitializeFormAndControls()
         {
             this.Text = "Serial HEX 통신";
-            this.Size = new Size(1000, 600);
+            this.Size = new Size(1200, 800); // 폼 크기 확장
             this.StartPosition = FormStartPosition.CenterScreen;
 
             // 포트 라벨
             labelPort = new Label
             {
-                Text = "COM 포트",
-                Location = new Point(20, 15),
+                Text = "COM Port",
+                Location = new Point(20, 40),
                 Size = new Size(70, 20)
             };
             this.Controls.Add(labelPort);
@@ -55,7 +60,7 @@ namespace VHFControl
             // 포트 콤보박스
             comboBoxPort = new ComboBox
             {
-                Location = new Point(90, 12),
+                Location = new Point(90, 37),
                 Size = new Size(100, 24),
                 DropDownStyle = ComboBoxStyle.DropDownList
             };
@@ -65,7 +70,7 @@ namespace VHFControl
             labelBaud = new Label
             {
                 Text = "Baudrate",
-                Location = new Point(210, 15),
+                Location = new Point(210, 40),
                 Size = new Size(70, 20)
             };
             this.Controls.Add(labelBaud);
@@ -73,7 +78,7 @@ namespace VHFControl
             // 속도 콤보박스
             comboBoxBaud = new ComboBox
             {
-                Location = new Point(280, 12),
+                Location = new Point(280, 37),
                 Size = new Size(100, 24),
                 DropDownStyle = ComboBoxStyle.DropDownList
             };
@@ -85,7 +90,7 @@ namespace VHFControl
             buttonOpen = new Button
             {
                 Text = "열기",
-                Location = new Point(400, 10),
+                Location = new Point(400, 35),
                 Size = new Size(80, 28)
             };
             buttonOpen.Click += buttonOpen_Click;
@@ -95,7 +100,7 @@ namespace VHFControl
             buttonClose = new Button
             {
                 Text = "닫기",
-                Location = new Point(490, 10),
+                Location = new Point(490, 35),
                 Size = new Size(80, 28)
             };
             buttonClose.Click += buttonClose_Click;
@@ -104,7 +109,7 @@ namespace VHFControl
             // 상태 표시 TextBox (Open, Close 버튼 옆에 배치)
             textBoxStatus = new TextBox
             {
-                Location = new Point(580, 10),
+                Location = new Point(580, 35),
                 Size = new Size(370, 28),
                 ReadOnly = true,
                 Font = new Font("Consolas", 10),
@@ -116,7 +121,7 @@ namespace VHFControl
             labelReceived = new Label
             {
                 Text = "수신값 (HEX)",
-                Location = new Point(20, 50),
+                Location = new Point(20, 80),
                 Size = new Size(120, 20)
             };
             this.Controls.Add(labelReceived);
@@ -125,7 +130,7 @@ namespace VHFControl
             labelSent = new Label
             {
                 Text = "송신값 (HEX)",
-                Location = new Point(460, 50),
+                Location = new Point(460, 80),
                 Size = new Size(120, 20)
             };
             this.Controls.Add(labelSent);
@@ -133,7 +138,7 @@ namespace VHFControl
             // 수신값 TextBox
             textBoxReceived = new TextBox
             {
-                Location = new Point(20, 75),
+                Location = new Point(20, 105),
                 Size = new Size(400, 380),
                 Multiline = true,
                 ReadOnly = true,
@@ -145,7 +150,7 @@ namespace VHFControl
             // 송신값 TextBox
             textBoxSent = new TextBox
             {
-                Location = new Point(460, 75),
+                Location = new Point(460, 105),
                 Size = new Size(400, 380),
                 Multiline = true,
                 ReadOnly = true,
@@ -158,7 +163,7 @@ namespace VHFControl
             labelInput = new Label
             {
                 Text = "입력 데이터",
-                Location = new Point(20, 470),
+                Location = new Point(20, 500),
                 Size = new Size(80, 20),
                 Font = new Font("Consolas", 10)
             };
@@ -167,7 +172,7 @@ namespace VHFControl
             // 입력 TextBox
             textBoxInput = new TextBox
             {
-                Location = new Point(100, 465),
+                Location = new Point(100, 495),
                 Size = new Size(640, 30),
                 Font = new Font("Consolas", 10)
             };
@@ -178,7 +183,7 @@ namespace VHFControl
             buttonWrite = new Button
             {
                 Text = "입력",
-                Location = new Point(760, 465),
+                Location = new Point(760, 495),
                 Size = new Size(100, 30),
                 Font = new Font("Consolas", 10)
             };
@@ -189,7 +194,7 @@ namespace VHFControl
             Label labelHexSend = new Label
             {
                 Text = "송신 방식:",
-                Location = new Point(20, 505),
+                Location = new Point(20, 535),
                 Size = new Size(80, 24),
                 Font = new Font("Consolas", 10)
             };
@@ -199,11 +204,60 @@ namespace VHFControl
             checkBoxHexSend = new CheckBox
             {
                 Text = "HEX 배열로 송신",
-                Location = new Point(100, 505),
+                Location = new Point(100, 535),
                 Size = new Size(140, 24),
                 Font = new Font("Consolas", 10)
             };
             this.Controls.Add(checkBoxHexSend);
+
+            // PowerOn 버튼 (입력 텍스트박스 아래쪽에 위치)
+            buttonPowerOn = new Button
+            {
+                Text = "PowerOn",
+                Location = new Point(760, 535),
+                Size = new Size(190, 30),
+                Font = new Font("Consolas", 10)
+            };
+            buttonPowerOn.Click += buttonPowerOn_Click;
+            this.Controls.Add(buttonPowerOn);
+
+            // ID1 라벨
+            labelID1 = new Label
+            {
+                Text = "ID1(HEX)",
+                Location = new Point(600, 580), // PowerOn 버튼 아래쪽에 위치
+                Size = new Size(50, 30),
+                Font = new Font("Consolas", 10)
+            };
+            this.Controls.Add(labelID1);
+
+            // ID1 텍스트박스
+            textBoxID1 = new TextBox
+            {
+                Location = new Point(660, 580),
+                Size = new Size(40, 30),
+                Font = new Font("Consolas", 10)
+            };
+            this.Controls.Add(textBoxID1);
+
+            // ID2 라벨
+            labelID2 = new Label
+            {
+                Text = "ID2(HEX)",
+                Location = new Point(710, 580),
+                Size = new Size(50, 30),
+                Font = new Font("Consolas", 10)
+            };
+            this.Controls.Add(labelID2);
+
+            // ID2 텍스트박스
+            textBoxID2 = new TextBox
+            {
+                Location = new Point(770, 580),
+                Size = new Size(40, 30),
+                Font = new Font("Consolas", 10)
+            };
+            this.Controls.Add(textBoxID2);
         }
 
         // 입력 데이터 텍스트박스에서 엔터키로 전송
@@ -348,6 +402,46 @@ namespace VHFControl
                 bytes[i] = Convert.ToByte(part, 16);
             }
             return bytes;
+        }
+
+        private void buttonPowerOn_Click(object sender, EventArgs e)
+        {
+            if (!serialPort.IsOpen)
+            {
+                MessageBox.Show("시리얼 포트가 열려있지 않습니다.");
+                textBoxStatus.Text = "시리얼 포트가 열려있지 않습니다.";
+                return;
+            }
+            // 사용자 입력값(ID1, ID2)
+            byte id1 = 0x30; // 기본값 '0'
+            byte id2 = 0x31; // 기본값 '1'
+            if (!string.IsNullOrWhiteSpace(textBoxID1.Text))
+            {
+                id1 = Convert.ToByte(textBoxID1.Text, 16);
+            }
+            if (!string.IsNullOrWhiteSpace(textBoxID2.Text))
+            {
+                id2 = Convert.ToByte(textBoxID2.Text, 16);
+            }
+            byte[] msg = new byte[13];
+            msg[0] = 0x02; // STX
+            msg[1] = 0x46; // CMD1
+            msg[2] = 0x46; // CMD2
+            msg[3] = id1;  // ID1
+            msg[4] = id2;  // ID2
+            msg[5] = 0x43; // PAR1
+            msg[6] = 0x4E; // PAR2
+            msg[7] = 0x3F; // SAT
+            // CSUM: XOR(STX 제외, CSUM 이전까지)
+            byte csum = msg[1];
+            for (int i = 2; i <= 7; i++) csum ^= msg[i];
+            msg[8] = csum; // CSUM
+            msg[9] = 0x03; // ETX
+            msg[10] = 0x7D; // PLD1
+            msg[11] = 0x03; // PLD2
+            msg[12] = 0x00; // PLD3
+            serialPort.Write(msg, 0, msg.Length);
+            textBoxStatus.Text = "PowerOn 명령 전송: " + BitConverter.ToString(msg).Replace("-", " ");
         }
     }
 }
