@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Drawing;
 using System.IO.Ports;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace VHFControl
@@ -404,7 +405,7 @@ namespace VHFControl
             return bytes;
         }
 
-        private void buttonPowerOn_Click(object sender, EventArgs e)
+        private async void buttonPowerOn_Click(object sender, EventArgs e)
         {
             if (!serialPort.IsOpen)
             {
@@ -412,6 +413,7 @@ namespace VHFControl
                 textBoxStatus.Text = "시리얼 포트가 열려있지 않습니다.";
                 return;
             }
+
             // 사용자 입력값(ID1, ID2)
             byte id1 = 0x30; // 기본값 '0'
             byte id2 = 0x31; // 기본값 '1'
@@ -423,25 +425,34 @@ namespace VHFControl
             {
                 id2 = Convert.ToByte(textBoxID2.Text, 16);
             }
-            byte[] msg = new byte[13];
-            msg[0] = 0x02; // STX
-            msg[1] = 0x46; // CMD1
-            msg[2] = 0x46; // CMD2
-            msg[3] = id1;  // ID1
-            msg[4] = id2;  // ID2
-            msg[5] = 0x43; // PAR1
-            msg[6] = 0x4E; // PAR2
-            msg[7] = 0x3F; // SAT
-            // CSUM: XOR(STX 제외, CSUM 이전까지)
-            byte csum = msg[1];
-            for (int i = 2; i <= 7; i++) csum ^= msg[i];
-            msg[8] = csum; // CSUM
-            msg[9] = 0x03; // ETX
-            msg[10] = 0x7D; // PLD1
-            msg[11] = 0x03; // PLD2
-            msg[12] = 0x00; // PLD3
-            serialPort.Write(msg, 0, msg.Length);
-            textBoxStatus.Text = "PowerOn 명령 전송: " + BitConverter.ToString(msg).Replace("-", " ");
+
+            for (byte ctr = 0x01; ctr <= 0xFF; ctr++)
+            {
+                byte[] msg = new byte[14];
+                msg[0] = 0x02; // STX
+                msg[1] = 0x46; // CMD1
+                msg[2] = 0x46; // CMD2
+                msg[3] = 0x30;  // ID1
+                msg[4] = 0x31;  // ID2
+                msg[5] = 0x4D; // CMD1
+                msg[6] = 0x43; // CMD2
+                msg[7] = ctr;  // CTR
+                msg[8] = 0x4E; // PARM
+                msg[9] = 0x30; // CH1
+                msg[10] = 0x31; // CH2
+                msg[11] = 0x36; // CH3
+
+                // CSUM: XOR(STX 제외, CSUM 이전까지)
+                byte csum = msg[1];
+                for (int i = 2; i <= 11; i++) csum ^= msg[i];
+                msg[12] = csum; // CSUM
+                msg[13] = 0x03; // ETX
+
+                serialPort.Write(msg, 0, msg.Length);
+                textBoxStatus.Text = "명령 전송: " + BitConverter.ToString(msg).Replace("-", " ");
+
+                await Task.Delay(1000); // 1초 대기
+            }
         }
     }
 }
