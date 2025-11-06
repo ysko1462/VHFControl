@@ -32,10 +32,15 @@ namespace VHFControl
         private Label labelID1;
         private Label labelID2;
 
+        const byte STX = 0x02;
+        const byte ETX = 0x03;
+        const byte FILL = 0x46; // 'F'
+
         public Form1()
         {
             base.SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
-            InitializeFormAndControls();
+            //InitializeFormAndControls();
+            InitializeComponent();
 
             serialPort = new SerialPort();
             serialPort.DataReceived += SerialPort_DataReceived;
@@ -278,7 +283,7 @@ namespace VHFControl
             Array.Sort(ports);
             comboBoxPort.Items.AddRange(ports);
             if (ports.Length > 0)
-                comboBoxPort.SelectedIndex = 0;
+                comboBoxPort.SelectedIndex = 2;
         }
 
         private void buttonOpen_Click(object sender, EventArgs e)
@@ -407,16 +412,27 @@ namespace VHFControl
 
         private async void buttonPowerOn_Click(object sender, EventArgs e)
         {
-            if (!serialPort.IsOpen)
-            {
-                MessageBox.Show("시리얼 포트가 열려있지 않습니다.");
-                textBoxStatus.Text = "시리얼 포트가 열려있지 않습니다.";
+            if (!checkComport())
                 return;
-            }
 
+            byte id1, id2;
+            getID(out id1, out id2);
+
+            byte[] msg = makeMsgPowerOn(id1, id2);
+            sendMessage(msg);
+        }
+
+        private void sendMessage(byte[] msg)
+        {
+            serialPort.Write(msg, 0, msg.Length);
+            textBoxSent.Text = textBoxSent.Text + "\r\n" + BitConverter.ToString(msg).Replace("-", " ");
+        }
+
+        private void getID(out byte id1, out byte id2)
+        {
             // 사용자 입력값(ID1, ID2)
-            byte id1 = 0x30; // 기본값 '0'
-            byte id2 = 0x31; // 기본값 '1'
+            id1 = 0x30;
+            id2 = 0x31;
             if (!string.IsNullOrWhiteSpace(textBoxID1.Text))
             {
                 id1 = Convert.ToByte(textBoxID1.Text, 16);
@@ -425,34 +441,158 @@ namespace VHFControl
             {
                 id2 = Convert.ToByte(textBoxID2.Text, 16);
             }
+        }
 
-            for (byte ctr = 0x01; ctr <= 0xFF; ctr++)
+        private bool checkComport()
+        {
+            if (!serialPort.IsOpen)
             {
-                byte[] msg = new byte[14];
-                msg[0] = 0x02; // STX
-                msg[1] = 0x46; // CMD1
-                msg[2] = 0x46; // CMD2
-                msg[3] = 0x30;  // ID1
-                msg[4] = 0x31;  // ID2
-                msg[5] = 0x4D; // CMD1
-                msg[6] = 0x43; // CMD2
-                msg[7] = ctr;  // CTR
-                msg[8] = 0x4E; // PARM
-                msg[9] = 0x30; // CH1
-                msg[10] = 0x31; // CH2
-                msg[11] = 0x36; // CH3
-
-                // CSUM: XOR(STX 제외, CSUM 이전까지)
-                byte csum = msg[1];
-                for (int i = 2; i <= 11; i++) csum ^= msg[i];
-                msg[12] = csum; // CSUM
-                msg[13] = 0x03; // ETX
-
-                serialPort.Write(msg, 0, msg.Length);
-                textBoxStatus.Text = "명령 전송: " + BitConverter.ToString(msg).Replace("-", " ");
-
-                await Task.Delay(1000); // 1초 대기
+                MessageBox.Show("시리얼 포트가 열려있지 않습니다.");
+                textBoxStatus.Text = "시리얼 포트가 열려있지 않습니다.";
+                return false;
             }
+
+            return true;
+        }
+
+        private static byte[] makeMsgPowerOn(byte id1, byte id2)
+        {
+            int i = 0;
+            byte[] msg = new byte[13];
+
+            msg[i++] = STX;
+            msg[i++] = FILL;    // 'F'
+            msg[i++] = FILL;    // 'F'
+            msg[i++] = id1;
+            msg[i++] = id2;
+            msg[i++] = 0x43; // PAR1, 'C'
+            msg[i++] = 0x4E; // PAR2, 'N'
+            msg[i++] = 0x3F; // SAT,  '?'
+            msg[i++] = makeChecksum(msg, i);
+            msg[i++] = ETX;
+            msg[i++] = 0x7D;    // Playload1
+            msg[i++] = 0x03;    // Playload2
+            msg[i++] = 0x00;    // Playload3
+
+            return msg;
+        }
+
+        private static byte[] makeMsgCall(byte id1, byte id2)
+        {
+            int i = 0;
+            byte[] msg = new byte[14];
+
+            msg[i++] = STX;
+            msg[i++] = FILL;    // 'F'
+            msg[i++] = FILL;    // 'F'
+            msg[i++] = id1;
+            msg[i++] = id2;
+            msg[i++] = 0x43; // PAR1, 'C'
+            msg[i++] = 0x4E; // PAR2, 'N'
+            msg[i++] = FILL;    // 'F'
+            msg[i++] = FILL;    // 'F'
+            msg[i++] = 0x18;	//makeChecksum(msg, i);
+            msg[i++] = ETX;
+            msg[i++] = 0x25;    // Playload1
+            msg[i++] = 0x03;    // Playload2
+            msg[i++] = 0x00;    // Playload3
+
+            return msg;
+        }
+
+        private static byte[] makeMsgCh(byte id1, byte id2, byte dir, byte step)
+        {
+            int i = 0;
+            byte[] msg = new byte[17];
+
+            msg[i++] = STX;
+            msg[i++] = FILL;    // 'F'
+            msg[i++] = FILL;    // 'F'
+            msg[i++] = id1;
+            msg[i++] = id2;
+            msg[i++] = 0x4D; // CMD1, 'M'
+            msg[i++] = 0x43; // CMD2, 'C'
+            msg[i++] = dir;  // CTR
+            msg[i++] = 0x4E; // PARM, 'N'
+            msg[i++] = (byte)(0x30 + (step / 100) % 10); // CH1
+            msg[i++] = (byte)(0x31 + (step / 10) % 10); // CH2
+            msg[i++] = (byte)(0x36 + (step) % 10);      // CH3
+
+            msg[i++] = makeChecksum(msg, i);
+            msg[i++] = ETX;
+
+            msg[i++] = 0x11;    // Playload1
+            msg[i++] = 0x03;    // Playload2
+            msg[i++] = 0x00;    // Playload3
+
+            return msg;
+        }
+
+        private static byte[] makeMsgCur(byte id1, byte id2)
+        {
+            int i = 0;
+            byte[] msg = new byte[13];
+
+            msg[i++] = STX;
+            msg[i++] = FILL;    // 'F'(0x46)
+            msg[i++] = FILL;    // 'F'(0x46)
+            msg[i++] = id1;
+            msg[i++] = id2;
+            msg[i++] = 0x53; // CMD1, 'S'
+            msg[i++] = 0x54; // CMD2, 'T'
+            msg[i++] = 0x3F; // CTR,  '?'
+
+            msg[i++] = makeChecksum(msg, i);
+            msg[i++] = ETX;
+
+            msg[i++] = 0xA9;    // Playload1
+            msg[i++] = 0x03;    // Playload2
+            msg[i++] = 0x00;    // Playload3
+
+            return msg;
+        }
+
+        private static byte makeChecksum(byte[] msg, int nSize)
+        {
+            UInt32 sum = 0;
+            for (int i = 1; i < nSize; i++) sum += msg[i];
+            return (byte)(sum & 0xFF);
+        }
+
+        private void buttonCall_Click(object sender, EventArgs e)
+        {
+            if (!checkComport())
+                return;
+
+            byte id1, id2;
+            getID(out id1, out id2);
+
+            byte[] msg = makeMsgCall(id1, id2);
+            sendMessage(msg);
+
+        }
+
+        private void buttonCh_Click(object sender, EventArgs e)
+        {
+            if (!checkComport())
+                return;
+
+            byte id1, id2;
+            getID(out id1, out id2);
+
+            byte[] msg = makeMsgCh(id1, id2, (byte)'+', 1);
+            sendMessage(msg);
+
+        }
+
+        private void Form1_Load(object sender, EventArgs e)
+        {
+            comboBoxBaud.SelectedIndex = 0;
+        }
+
+        private void button_search_Click(object sender, EventArgs e)
+        {
+
         }
     }
 }
