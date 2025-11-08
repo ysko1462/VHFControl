@@ -53,6 +53,7 @@
             this.button_search = new System.Windows.Forms.Button();
             this.buttonCh = new System.Windows.Forms.Button();
             this.buttonCall = new System.Windows.Forms.Button();
+            this.buttonTest = new System.Windows.Forms.Button();
             this.SuspendLayout();
             // 
             // textBoxReceived
@@ -294,11 +295,22 @@
             this.buttonCall.Text = "Call";
             this.buttonCall.Click += new System.EventHandler(this.buttonCall_Click);
             // 
+            // buttonTest
+            // 
+            this.buttonTest.Location = new System.Drawing.Point(525, 459);
+            this.buttonTest.Margin = new System.Windows.Forms.Padding(3, 2, 3, 2);
+            this.buttonTest.Name = "buttonTest";
+            this.buttonTest.Size = new System.Drawing.Size(78, 24);
+            this.buttonTest.TabIndex = 24;
+            this.buttonTest.Text = "Test";
+            this.buttonTest.Click += new System.EventHandler(this.buttonTest_Click);
+            // 
             // Form1
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(7F, 12F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.ClientSize = new System.Drawing.Size(1050, 640);
+            this.Controls.Add(this.buttonTest);
             this.Controls.Add(this.buttonCall);
             this.Controls.Add(this.buttonCh);
             this.Controls.Add(this.button_search);
@@ -338,6 +350,7 @@
         private System.Windows.Forms.Button button_search;
         private System.Windows.Forms.Button buttonCh;
         private System.Windows.Forms.Button buttonCall;
+        private System.Windows.Forms.Button buttonTest;
 
         #endregion
 

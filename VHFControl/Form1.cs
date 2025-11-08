@@ -234,31 +234,65 @@ namespace VHFControl
 
             this.Invoke((MethodInvoker)delegate
             {
-                string hexString = string.Join(" ", Array.ConvertAll(buffer, b => $"0x{b:X2}"));
-                textBoxReceived.AppendText(hexString + Environment.NewLine);
-                textBoxReceived.SelectionStart = textBoxReceived.Text.Length;
-                textBoxReceived.ScrollToCaret();
-
-                // 로그 기록
-                LogMessage("수신", hexString);
+                ProcessReceivedData(buffer);
             });
         }
 
-        private byte[] ParseHexInput(string input)
+        private void ProcessReceivedData(byte[] buffer)
         {
-            string[] parts = input.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-            byte[] bytes = new byte[parts.Length];
-            for (int i = 0; i < parts.Length; i++)
+            string hexString = string.Join(" ", Array.ConvertAll(buffer, b => $"0x{b:X2}"));
+            textBoxReceived.AppendText(hexString + Environment.NewLine);
+            textBoxReceived.SelectionStart = textBoxReceived.Text.Length;
+            textBoxReceived.ScrollToCaret();
+
+            // 로그 기록
+            LogMessage("수신", hexString);
+
+            // Look for 'N' (0x4E) in the raw buffer and parse following ASCII digits as channel number.
+            if (channelResponseTcs != null && !channelResponseTcs.Task.IsCompleted)
             {
-                string part = parts[i];
-                if (part.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
-                    part = part.Substring(2);
-                bytes[i] = Convert.ToByte(part, 16);
+                try
+                {
+                    for (int idx = 0; idx < buffer.Length; idx++)
+                    {
+                        if (buffer[idx] == 0x4E) // 'N'
+                        {
+                            // collect up to 3 ASCII digit bytes following 'N'
+                            int j = idx + 1;
+                            var sb = new System.Text.StringBuilder();
+                            while (j < buffer.Length && sb.Length < 3)
+                            {
+                                byte b = buffer[j];
+                                if (b >= 0x30 && b <= 0x39) // '0'..'9'
+                                {
+                                    sb.Append((char)b);
+                                    j++;
+                                }
+                                else
+                                {
+                                    break;
+                                }
+                            }
+
+                            if (sb.Length >= 1) // expect at least 2 digits, typically 3
+                            {
+                                if (int.TryParse(sb.ToString(), out int ch))
+                                {
+                                    channelResponseTcs.TrySetResult(ch);
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                catch
+                {
+                    // ignore parsing exceptions
+                }
             }
-            return bytes;
         }
 
-        private async void buttonPowerOn_Click(object sender, EventArgs e)
+        private void buttonPowerOn_Click(object sender, EventArgs e)
         {
             if (!checkComport())
                 return;
@@ -432,6 +466,103 @@ namespace VHFControl
             comboBoxBaud.SelectedIndex = 0;
         }
 
+        private async Task<int?> WaitForChannelResponseAsync(byte[] message, int timeoutMs = 800)
+        {
+            if (!checkComport())
+                return null;
+
+            channelResponseTcs = new TaskCompletionSource<int?>();
+
+            // 송신 메시지 전송
+            sendMessage(message);
+
+            var delayTask = Task.Delay(timeoutMs);
+            var completed = await Task.WhenAny(channelResponseTcs.Task, delayTask).ConfigureAwait(false);
+            if (completed == delayTask)
+            {
+                // timeout
+                channelResponseTcs = null;
+                return null;
+            }
+
+            var result = await channelResponseTcs.Task.ConfigureAwait(false);
+            channelResponseTcs = null;
+            return result;
+        }
+
+        private async void buttonTest_Click(object sender, EventArgs e)
+        {
+            if (!checkComport())
+                return;
+
+            // 포커스된 채널 확인
+            var focusedItem = listView_vhfCh.FocusedItem;
+            if (focusedItem == null)
+            {
+                MessageBox.Show("이동할 채널을 선택하세요.");
+                return;
+            }
+
+            // 포커스된 채널의 인덱스 가져오기
+            int targetIndex = focusedItem.Index;
+
+            // 현재 채널 가져오기
+            var currentChannel = await WaitForChannelResponseAsync(makeMsgCur(0x30, 0x31), 1000);
+            if (!currentChannel.HasValue)
+            {
+                MessageBox.Show("현재 채널 응답을 받지 못했습니다.");
+                return;
+            }
+
+            // 현재 채널의 인덱스 찾기
+            int currentIndex = -1;
+            for (int i = 0; i < listView_vhfCh.Items.Count; i++)
+            {
+                if (int.TryParse(listView_vhfCh.Items[i].Text, out int channel) && channel == currentChannel.Value)
+                {
+                    currentIndex = i;
+                    break;
+                }
+            }
+
+            if (currentIndex == -1)
+            {
+                MessageBox.Show("현재 채널이 리스트에 없습니다.");
+                return;
+            }
+
+            // 이동 횟수(step) 계산
+            int stepDifference = targetIndex - currentIndex;
+            byte step = (byte)Math.Abs(stepDifference);
+            byte direction = (byte)(stepDifference > 0 ? '+' : '-');
+
+            // 채널 이동 메시지 전송
+            byte id1 = 0x30; // ID1
+            byte id2 = 0x31; // ID2
+            var moveMessage = makeMsgCh(id1, id2, direction, step);
+            sendMessage(moveMessage);
+
+            MessageBox.Show($"채널 {currentChannel.Value}에서 {focusedItem.Text}로 이동했습니다.");
+        }
+
+        private void InitializeFormAndControls()
+        {
+            // ... 기존 코드 ...
+
+            // 채널 검색 결과 ListView
+            listView_vhfCh = new ListView
+            {
+                Location = new Point(20, 600),
+                Size = new Size(400, 200),
+                View = View.Details,
+                CheckBoxes = true // 체크박스 활성화
+            };
+            listView_vhfCh.Columns.Add("채널 번호", 100, HorizontalAlignment.Left);
+            this.Controls.Add(listView_vhfCh);
+
+            // ... 기존 코드 ...
+        }
+
         private async void button_search_Click(object sender, EventArgs e)
         {
             if (!checkComport())
@@ -440,31 +571,13 @@ namespace VHFControl
             // Clear existing items
             listView_vhfCh.Items.Clear();
 
-            byte id1 = 0x00; // per user request
-            byte id2 = 0x01;
+            byte id1 = 0x30; // per user request
+            byte id2 = 0x31;
             byte dir = 0x2B; // '+'
             byte step = 1;
 
-            // Helper to wait for a channel response (returns null on timeout)
-            async Task<int?> WaitForChannelResponseAsync(int timeoutMs = 800)
-            {
-                channelResponseTcs = new TaskCompletionSource<int?>();
-                var delayTask = Task.Delay(timeoutMs);
-                var completed = await Task.WhenAny(channelResponseTcs.Task, delayTask).ConfigureAwait(false);
-                if (completed == delayTask)
-                {
-                    // timeout
-                    channelResponseTcs = null;
-                    return null;
-                }
-                var result = await channelResponseTcs.Task.ConfigureAwait(false);
-                channelResponseTcs = null;
-                return result;
-            }
-
             // 1) ask current channel
-            sendMessage(makeMsgCur(id1, id2));
-            var startCh = await WaitForChannelResponseAsync(1000);
+            var startCh = await WaitForChannelResponseAsync(makeMsgCur(id1, id2), 1000);
             if (!startCh.HasValue)
             {
                 MessageBox.Show("현재 채널 응답을 받지 못했습니다.");
@@ -482,9 +595,7 @@ namespace VHFControl
             for (int i = 0; i < maxSteps; i++)
             {
                 // send next channel command
-                sendMessage(makeMsgCh(id1, id2, dir, step));
-
-                var ch = await WaitForChannelResponseAsync(800);
+                var ch = await WaitForChannelResponseAsync(makeMsgCh(id1, id2, dir, step), 800);
                 if (!ch.HasValue)
                 {
                     consecutiveMisses++;
@@ -499,7 +610,14 @@ namespace VHFControl
                 if (!discovered.Contains(ch.Value))
                 {
                     discovered.Add(ch.Value);
-                    this.Invoke((MethodInvoker)(() => listView_vhfCh.Items.Add(new ListViewItem(ch.Value.ToString()))));
+                    this.Invoke((MethodInvoker)(() =>
+                    {
+                        var item = new ListViewItem(ch.Value.ToString())
+                        {
+                            Checked = false // 기본적으로 체크 해제
+                        };
+                        listView_vhfCh.Items.Add(item);
+                    }));
                 }
                 else
                 {
@@ -510,6 +628,20 @@ namespace VHFControl
             }
 
             textBoxStatus.Text = $"채널 검색 완료. {discovered.Count} 채널 발견";
+        }
+
+        private byte[] ParseHexInput(string input)
+        {
+            string[] parts = input.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            byte[] bytes = new byte[parts.Length];
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string part = parts[i];
+                if (part.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+                    part = part.Substring(2);
+                bytes[i] = Convert.ToByte(part, 16);
+            }
+            return bytes;
         }
     }
 }
