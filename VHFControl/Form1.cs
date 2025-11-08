@@ -4,6 +4,8 @@ using System.IO.Ports;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Text.RegularExpressions;
+using System.IO; // 추가
+using System.Collections.Generic; // 추가
 
 namespace VHFControl
 {
@@ -39,6 +41,10 @@ namespace VHFControl
         const byte ETX = 0x03;
         const byte FILL = 0x46; // 'F'
 
+        private string logFilePath;
+        private long maxFileSize;
+        private bool rotateLogs;
+
         public Form1()
         {
             base.SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
@@ -48,225 +54,38 @@ namespace VHFControl
             serialPort = new SerialPort();
             serialPort.DataReceived += SerialPort_DataReceived;
 
+            LoadLogSettings(); // 설정 파일 읽기
+
             this.Load += (s, e) => RefreshPortList();
         }
 
-        private void InitializeFormAndControls()
+        private void LoadLogSettings()
         {
-            this.Text = "Serial HEX 통신";
-            this.Size = new Size(1200, 800); // 폼 크기 확장
-            this.StartPosition = FormStartPosition.CenterScreen;
-
-            // 포트 라벨
-            labelPort = new Label
+            try
             {
-                Text = "COM Port",
-                Location = new Point(20, 40),
-                Size = new Size(70, 20)
-            };
-            this.Controls.Add(labelPort);
+                var settings = new Dictionary<string, string>();
+                foreach (var line in File.ReadAllLines("log_settings.ini"))
+                {
+                    var parts = line.Split('=');
+                    if (parts.Length == 2)
+                    {
+                        settings[parts[0].Trim()] = parts[1].Split(';')[0].Trim(); // 주석 제거
+                    }
+                }
 
-            // 포트 콤보박스
-            comboBoxPort = new ComboBox
+                logFilePath = settings.ContainsKey("LogFilePath") ? settings["LogFilePath"] : "serial_log.txt";
+                maxFileSize = settings.ContainsKey("MaxFileSize") && long.TryParse(settings["MaxFileSize"], out var size) ? size : 1048576; // 기본값 1MB
+                rotateLogs = settings.ContainsKey("RotateLogs") && bool.TryParse(settings["RotateLogs"], out var rotate) && rotate;
+            }
+            catch
             {
-                Location = new Point(90, 37),
-                Size = new Size(100, 24),
-                DropDownStyle = ComboBoxStyle.DropDownList
-            };
-            this.Controls.Add(comboBoxPort);
+                // 기본값 설정
+                logFilePath = "serial_log.txt";
+                maxFileSize = 1048576; // 1MB
+                rotateLogs = true;
+            }
 
-            // 속도 라벨
-            labelBaud = new Label
-            {
-                Text = "Baudrate",
-                Location = new Point(210, 40),
-                Size = new Size(70, 20)
-            };
-            this.Controls.Add(labelBaud);
-
-            // 속도 콤보박스
-            comboBoxBaud = new ComboBox
-            {
-                Location = new Point(280, 37),
-                Size = new Size(100, 24),
-                DropDownStyle = ComboBoxStyle.DropDownList
-            };
-            comboBoxBaud.Items.AddRange(new object[] { "4800", "9600", "38400", "115200" });
-            comboBoxBaud.SelectedIndex = 0;
-            this.Controls.Add(comboBoxBaud);
-
-            // Open 버튼 ("열기")
-            buttonOpen = new Button
-            {
-                Text = "열기",
-                Location = new Point(400, 35),
-                Size = new Size(80, 28)
-            };
-            buttonOpen.Click += buttonOpen_Click;
-            this.Controls.Add(buttonOpen);
-
-            // Close 버튼 ("닫기")
-            buttonClose = new Button
-            {
-                Text = "닫기",
-                Location = new Point(490, 35),
-                Size = new Size(80, 28)
-            };
-            buttonClose.Click += buttonClose_Click;
-            this.Controls.Add(buttonClose);
-
-            // 상태 표시 TextBox (Open, Close 버튼 옆에 배치)
-            textBoxStatus = new TextBox
-            {
-                Location = new Point(580, 35),
-                Size = new Size(370, 28),
-                ReadOnly = true,
-                Font = new Font("Consolas", 10),
-                ForeColor = Color.Blue
-            };
-            this.Controls.Add(textBoxStatus);
-
-            // 수신값 라벨
-            labelReceived = new Label
-            {
-                Text = "수신값 (HEX)",
-                Location = new Point(20, 80),
-                Size = new Size(120, 20)
-            };
-            this.Controls.Add(labelReceived);
-
-            // 송신값 라벨
-            labelSent = new Label
-            {
-                Text = "송신값 (HEX)",
-                Location = new Point(460, 80),
-                Size = new Size(120, 20)
-            };
-            this.Controls.Add(labelSent);
-
-            // 수신값 TextBox
-            textBoxReceived = new TextBox
-            {
-                Location = new Point(20, 105),
-                Size = new Size(400, 380),
-                Multiline = true,
-                ReadOnly = true,
-                ScrollBars = ScrollBars.Vertical,
-                Font = new Font("Consolas", 10)
-            };
-            this.Controls.Add(textBoxReceived);
-
-            // 송신값 TextBox
-            textBoxSent = new TextBox
-            {
-                Location = new Point(460, 105),
-                Size = new Size(400, 380),
-                Multiline = true,
-                ReadOnly = true,
-                ScrollBars = ScrollBars.Vertical,
-                Font = new Font("Consolas", 10)
-            };
-            this.Controls.Add(textBoxSent);
-
-            // 입력 라벨 ("입력 데이터")
-            labelInput = new Label
-            {
-                Text = "입력 데이터",
-                Location = new Point(20, 500),
-                Size = new Size(80, 20),
-                Font = new Font("Consolas", 10)
-            };
-            this.Controls.Add(labelInput);
-
-            // 입력 TextBox
-            textBoxInput = new TextBox
-            {
-                Location = new Point(100, 495),
-                Size = new Size(640, 30),
-                Font = new Font("Consolas", 10)
-            };
-            textBoxInput.KeyDown += textBoxInput_KeyDown;
-            this.Controls.Add(textBoxInput);
-
-            // Write 버튼 ("입력")
-            buttonWrite = new Button
-            {
-                Text = "입력",
-                Location = new Point(760, 495),
-                Size = new Size(100, 30),
-                Font = new Font("Consolas", 10)
-            };
-            buttonWrite.Click += buttonWrite_Click;
-            this.Controls.Add(buttonWrite);
-
-            // 송신방식 라벨
-            Label labelHexSend = new Label
-            {
-                Text = "송신 방식:",
-                Location = new Point(20, 535),
-                Size = new Size(80, 24),
-                Font = new Font("Consolas", 10)
-            };
-            this.Controls.Add(labelHexSend);
-
-            // HEX 송신 체크박스
-            checkBoxHexSend = new CheckBox
-            {
-                Text = "HEX 배열로 송신",
-                Location = new Point(100, 535),
-                Size = new Size(140, 24),
-                Font = new Font("Consolas", 10)
-            };
-            this.Controls.Add(checkBoxHexSend);
-
-            // PowerOn 버튼 (입력 텍스트박스 아래쪽에 위치)
-            buttonPowerOn = new Button
-            {
-                Text = "PowerOn",
-                Location = new Point(760, 535),
-                Size = new Size(190, 30),
-                Font = new Font("Consolas", 10)
-            };
-            buttonPowerOn.Click += buttonPowerOn_Click;
-            this.Controls.Add(buttonPowerOn);
-
-            // ID1 라벨
-            labelID1 = new Label
-            {
-                Text = "ID1(HEX)",
-                Location = new Point(600, 580), // PowerOn 버튼 아래쪽에 위치
-                Size = new Size(50, 30),
-                Font = new Font("Consolas", 10)
-            };
-            this.Controls.Add(labelID1);
-
-            // ID1 텍스트박스
-            textBoxID1 = new TextBox
-            {
-                Location = new Point(660, 580),
-                Size = new Size(40, 30),
-                Font = new Font("Consolas", 10)
-            };
-            this.Controls.Add(textBoxID1);
-
-            // ID2 라벨
-            labelID2 = new Label
-            {
-                Text = "ID2(HEX)",
-                Location = new Point(710, 580),
-                Size = new Size(50, 30),
-                Font = new Font("Consolas", 10)
-            };
-            this.Controls.Add(labelID2);
-
-            // ID2 텍스트박스
-            textBoxID2 = new TextBox
-            {
-                Location = new Point(770, 580),
-                Size = new Size(40, 30),
-                Font = new Font("Consolas", 10)
-            };
-            this.Controls.Add(textBoxID2);
+            File.AppendAllText(logFilePath, new string('-', 60) + Environment.NewLine);
         }
 
         // 입력 데이터 텍스트박스에서 엔터키로 전송
@@ -342,6 +161,24 @@ namespace VHFControl
             }
         }
 
+        private void LogMessage(string prefix, string message)
+        {
+            try
+            {
+                if (rotateLogs && File.Exists(logFilePath) && new FileInfo(logFilePath).Length > maxFileSize)
+                {
+                    File.Move(logFilePath, logFilePath + ".bak");
+                }
+
+                string logEntry = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] [{prefix}] {message}";
+                File.AppendAllText(logFilePath, logEntry + Environment.NewLine);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("로그 기록 중 오류 발생: " + ex.Message);
+            }
+        }
+
         private void buttonWrite_Click(object sender, EventArgs e)
         {
             if (serialPort.IsOpen)
@@ -363,22 +200,30 @@ namespace VHFControl
 
                     // 송신 히스토리 기록 (HEX + ASCII, 0x포함)
                     string hexString = string.Join(" ", Array.ConvertAll(data, b => $"0x{b:X2}"));
-                    string asciiString = "";
-                    foreach (byte b in data)
-                    {
-                        asciiString += (b >= 32 && b <= 126) ? (char)b : '.';
-                    }
-                    textBoxSent.AppendText(hexString + Environment.NewLine + asciiString + Environment.NewLine);
+                    textBoxSent.AppendText(hexString + Environment.NewLine);
                     textBoxSent.SelectionStart = textBoxSent.Text.Length;
                     textBoxSent.ScrollToCaret();
 
                     serialPort.Write(data, 0, data.Length);
+
+                    // 로그 기록
+                    LogMessage("송신", hexString);
                 }
                 catch (Exception ex)
                 {
                     MessageBox.Show("전송 오류: " + ex.Message);
                 }
             }
+        }
+
+        private void sendMessage(byte[] msg)
+        {
+            serialPort.Write(msg, 0, msg.Length);
+            string hexString = BitConverter.ToString(msg).Replace("-", " ");
+            textBoxSent.Text = textBoxSent.Text + "\r\n" + hexString;
+
+            // 로그 기록
+            LogMessage("송신", hexString);
         }
 
         private void SerialPort_DataReceived(object sender, SerialDataReceivedEventArgs e)
@@ -389,56 +234,13 @@ namespace VHFControl
 
             this.Invoke((MethodInvoker)delegate
             {
-                string asciiString = "";
-                foreach (byte b in buffer)
-                    asciiString += (b >= 32 && b <= 126) ? (char)b : '.';
-                string hexString = "[" + string.Join(" ", Array.ConvertAll(buffer, b => $"0x{b:X2}")) + "]";
-                textBoxReceived.AppendText(asciiString + Environment.NewLine + hexString + Environment.NewLine);
+                string hexString = string.Join(" ", Array.ConvertAll(buffer, b => $"0x{b:X2}"));
+                textBoxReceived.AppendText(hexString + Environment.NewLine);
                 textBoxReceived.SelectionStart = textBoxReceived.Text.Length;
                 textBoxReceived.ScrollToCaret();
 
-                // Look for 'N' (0x4E) in the raw buffer and parse following ASCII digits as channel number.
-                if (channelResponseTcs != null && !channelResponseTcs.Task.IsCompleted)
-                {
-                    try
-                    {
-                        for (int idx = 0; idx < buffer.Length; idx++)
-                        {
-                            if (buffer[idx] == 0x4E) // 'N'
-                            {
-                                // collect up to 3 ASCII digit bytes following 'N'
-                                int j = idx + 1;
-                                var sb = new System.Text.StringBuilder();
-                                while (j < buffer.Length && sb.Length < 3)
-                                {
-                                    byte b = buffer[j];
-                                    if (b >= 0x30 && b <= 0x39) // '0'..'9'
-                                    {
-                                        sb.Append((char)b);
-                                        j++;
-                                    }
-                                    else
-                                    {
-                                        break;
-                                    }
-                                }
-
-                                if (sb.Length >= 2) // expect at least 2 digits, typically 3
-                                {
-                                    if (int.TryParse(sb.ToString(), out int ch))
-                                    {
-                                        channelResponseTcs.TrySetResult(ch);
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    catch
-                    {
-                        // ignore parsing exceptions
-                    }
-                }
+                // 로그 기록
+                LogMessage("수신", hexString);
             });
         }
 
@@ -466,12 +268,6 @@ namespace VHFControl
 
             byte[] msg = makeMsgPowerOn(id1, id2);
             sendMessage(msg);
-        }
-
-        private void sendMessage(byte[] msg)
-        {
-            serialPort.Write(msg, 0, msg.Length);
-            textBoxSent.Text = textBoxSent.Text + "\r\n" + BitConverter.ToString(msg).Replace("-", " ");
         }
 
         private void getID(out byte id1, out byte id2)
@@ -561,8 +357,8 @@ namespace VHFControl
             msg[i++] = dir;  // CTR
             msg[i++] = 0x4E; // PARM, 'N'
             msg[i++] = (byte)(0x30 + (step / 100) % 10); // CH1
-            msg[i++] = (byte)(0x31 + (step / 10) % 10); // CH2
-            msg[i++] = (byte)(0x36 + (step) % 10);      // CH3
+            msg[i++] = (byte)(0x30 + (step / 10) % 10); // CH2
+            msg[i++] = (byte)(0x30 + (step) % 10);      // CH3
 
             msg[i++] = makeChecksum(msg, i);
             msg[i++] = ETX;
