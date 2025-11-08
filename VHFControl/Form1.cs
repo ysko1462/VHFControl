@@ -3,12 +3,15 @@ using System.Drawing;
 using System.IO.Ports;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using System.Text.RegularExpressions;
 
 namespace VHFControl
 {
     public partial class Form1 : Form
     {
         private SerialPort serialPort;
+        // TCS used to wait for a channel number response from device
+        private TaskCompletionSource<int?> channelResponseTcs;
 
         // UI 컨트롤 선언
         private TextBox textBoxReceived;
@@ -393,6 +396,49 @@ namespace VHFControl
                 textBoxReceived.AppendText(asciiString + Environment.NewLine + hexString + Environment.NewLine);
                 textBoxReceived.SelectionStart = textBoxReceived.Text.Length;
                 textBoxReceived.ScrollToCaret();
+
+                // Look for 'N' (0x4E) in the raw buffer and parse following ASCII digits as channel number.
+                if (channelResponseTcs != null && !channelResponseTcs.Task.IsCompleted)
+                {
+                    try
+                    {
+                        for (int idx = 0; idx < buffer.Length; idx++)
+                        {
+                            if (buffer[idx] == 0x4E) // 'N'
+                            {
+                                // collect up to 3 ASCII digit bytes following 'N'
+                                int j = idx + 1;
+                                var sb = new System.Text.StringBuilder();
+                                while (j < buffer.Length && sb.Length < 3)
+                                {
+                                    byte b = buffer[j];
+                                    if (b >= 0x30 && b <= 0x39) // '0'..'9'
+                                    {
+                                        sb.Append((char)b);
+                                        j++;
+                                    }
+                                    else
+                                    {
+                                        break;
+                                    }
+                                }
+
+                                if (sb.Length >= 2) // expect at least 2 digits, typically 3
+                                {
+                                    if (int.TryParse(sb.ToString(), out int ch))
+                                    {
+                                        channelResponseTcs.TrySetResult(ch);
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        // ignore parsing exceptions
+                    }
+                }
             });
         }
 
@@ -590,9 +636,84 @@ namespace VHFControl
             comboBoxBaud.SelectedIndex = 0;
         }
 
-        private void button_search_Click(object sender, EventArgs e)
+        private async void button_search_Click(object sender, EventArgs e)
         {
+            if (!checkComport())
+                return;
 
+            // Clear existing items
+            listView_vhfCh.Items.Clear();
+
+            byte id1 = 0x00; // per user request
+            byte id2 = 0x01;
+            byte dir = 0x2B; // '+'
+            byte step = 1;
+
+            // Helper to wait for a channel response (returns null on timeout)
+            async Task<int?> WaitForChannelResponseAsync(int timeoutMs = 800)
+            {
+                channelResponseTcs = new TaskCompletionSource<int?>();
+                var delayTask = Task.Delay(timeoutMs);
+                var completed = await Task.WhenAny(channelResponseTcs.Task, delayTask).ConfigureAwait(false);
+                if (completed == delayTask)
+                {
+                    // timeout
+                    channelResponseTcs = null;
+                    return null;
+                }
+                var result = await channelResponseTcs.Task.ConfigureAwait(false);
+                channelResponseTcs = null;
+                return result;
+            }
+
+            // 1) ask current channel
+            sendMessage(makeMsgCur(id1, id2));
+            var startCh = await WaitForChannelResponseAsync(1000);
+            if (!startCh.HasValue)
+            {
+                MessageBox.Show("현재 채널 응답을 받지 못했습니다.");
+                return;
+            }
+
+            var discovered = new System.Collections.Generic.HashSet<int>();
+            discovered.Add(startCh.Value);
+            this.Invoke((MethodInvoker)(() => listView_vhfCh.Items.Add(new ListViewItem(startCh.Value.ToString()))));
+
+            int consecutiveMisses = 0;
+            const int maxMisses = 5;
+            const int maxSteps = 300; // safety cap
+
+            for (int i = 0; i < maxSteps; i++)
+            {
+                // send next channel command
+                sendMessage(makeMsgCh(id1, id2, dir, step));
+
+                var ch = await WaitForChannelResponseAsync(800);
+                if (!ch.HasValue)
+                {
+                    consecutiveMisses++;
+                    if (consecutiveMisses >= maxMisses)
+                        break;
+                    else
+                        continue;
+                }
+
+                consecutiveMisses = 0;
+
+                if (!discovered.Contains(ch.Value))
+                {
+                    discovered.Add(ch.Value);
+                    this.Invoke((MethodInvoker)(() => listView_vhfCh.Items.Add(new ListViewItem(ch.Value.ToString()))));
+                }
+                else
+                {
+                    // if we've looped back to an already discovered channel, stop
+                    if (ch.Value == startCh.Value)
+                        break;
+                }
+            }
+
+            textBoxStatus.Text = $"채널 검색 완료. {discovered.Count} 채널 발견";
         }
     }
 }
