@@ -1,0 +1,29 @@
+<<< vs github copilot 스크립트>>>
+
+button_search 버튼을 누르면 listView_vhfCh리스트 뷰에 검색된 채널을 보여주는데, 그 중 하나를 선택할 수 있게 체크 박스를 앞에 두게 해줘.
+현재 채널을 우선 확인는데 해당 메소드는 채널 검색 메소드는 makeMsgCh()이며 파라메터인 id1=0, id1=1, dir=0x2B, step=1이야.
+
+
+SerialPort_DataReceived()메소드에서 들어온 시리얼 데이터 중,
+STX로 시작되고, 4번째 바이트부터 0x46 0x46 0x4D 0x43 0x4E 로 들어오는 데이터는 그 뒤 3자리
+
+=============================
+
+
+모든 시리얼 송수신 메세지를 log 파일로 기록해줘
+
+log 파일에 대한 설정 파일(ini)을 만들고, 설정 파일에서 사용자가 기본이 아닌 다른 지정 위치 및 rotate, size를 지정할 수 있게 해줘. 그리고 로그에는 prefix로 송신, 수신여부 및 시간을 기록하게 해줘. 물론 데이터는 hex값으로 기록해줘
+
+프로그램이 실행되어 로그 파일을 열었을 때, 기존과 신규 로그를 구분하기 위해 점선을 60개 찍고 다음부터 로그를 찍게 해줘
+
+WaitForChannelResponseAsync()를 여러 메소드에서 공통으로 송신 후 수신할 수 있게 바꿔줘
+
+SerialPort_DataReceived()로 데이터 수신이 되고 있어. WaitForChannelResponseAsync()를 SerialPort_DataReceived()와 코드 리팩토링 해줘
+
+buttonTest에서는 현재 채널을 받아와서 messagebox에 표출해줘. 근데 button_search에서는 현재 채널을 받아오지 못하고 있어. 수정해줘
+
+button_search로 송신하여 수신된 채널 번호을 listView_vhfCh에 표출할 때, 다음에 선택할 수 있게 체크박스를 앞에 두고, 항목을 리스트 형식으로 하나씩 표출하게 해줘
+
+buttonTest를 누르면 listView_vhfCh에서 선택된 채널로 이동할 수 있게 해줘. 채널 리스트 위치와 현재 채널의 차(makeMsgCh의 수)를 계산하여, step을 그 차만큼 설정하면 바로 이동할 수 있어.
+
+채널 변경의 step은 단지 그 숫자의 차를 얘기하는 것이 아니라, 채널 리스트의 이동 횟수를 이야기하는 것이야. 즉 listView_vhfCh의 리스트 개수의 차이를 얘기해. 그렇게 바꿔줘
