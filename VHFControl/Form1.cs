@@ -47,6 +47,8 @@ namespace VHFControl
 
         private int messageCounter = 0; // 메시지 일련번호
 
+        private TTSKorean ttsKorean;
+
         public Form1()
         {
             base.SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
@@ -59,6 +61,8 @@ namespace VHFControl
             LoadLogSettings(); // 설정 파일 읽기
 
             this.Load += (s, e) => RefreshPortList();
+
+            ttsKorean = new TTSKorean(); // TTSKorean 인스턴스 생성
         }
 
         private void LoadLogSettings()
@@ -202,37 +206,17 @@ namespace VHFControl
 
         private void buttonWrite_Click(object sender, EventArgs e)
         {
-            if (serialPort.IsOpen)
+             // TTS로 한글 문장 읽기
+            string koreanText = textBoxInput.Text.Trim();
+            if (!string.IsNullOrWhiteSpace(koreanText))
             {
                 try
                 {
-                    string input = textBoxInput.Text.Trim();
-                    byte[] data = null;
-                    if (checkBoxHexSend.Checked)
-                    {
-                        // HEX 배열로 송신
-                        data = ParseHexInput(input);
-                    }
-                    else
-                    {
-                        // ASCII 입력
-                        data = System.Text.Encoding.ASCII.GetBytes(input);
-                    }
-
-                    // 송신 히스토리 기록 (HEX + ASCII, 0x포함)
-                    string hexString = string.Join(" ", Array.ConvertAll(data, b => $"0x{b:X2}"));
-                    textBoxSent.AppendText(hexString + Environment.NewLine);
-                    textBoxSent.SelectionStart = textBoxSent.Text.Length;
-                    textBoxSent.ScrollToCaret();
-
-                    serialPort.Write(data, 0, data.Length);
-
-                    // 로그 기록
-                    LogMessage("송신", hexString);
+                    ttsKorean.Speak(koreanText);
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show("전송 오류: " + ex.Message);
+                    MessageBox.Show("TTS 오류: " + ex.Message);
                 }
             }
         }
