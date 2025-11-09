@@ -45,6 +45,8 @@ namespace VHFControl
         private long maxFileSize;
         private bool rotateLogs;
 
+        private int messageCounter = 0; // 메시지 일련번호
+
         public Form1()
         {
             base.SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
@@ -170,12 +172,31 @@ namespace VHFControl
                     File.Move(logFilePath, logFilePath + ".bak");
                 }
 
-                string logEntry = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] [{prefix}] {message}";
+                string logEntry = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] [{prefix}] {message}";
                 File.AppendAllText(logFilePath, logEntry + Environment.NewLine);
             }
             catch (Exception ex)
             {
                 MessageBox.Show("로그 기록 중 오류 발생: " + ex.Message);
+            }
+        }
+
+        private void AppendToTextBox(string direction, string message)
+        {
+            string timestamp = DateTime.Now.ToString("HH:mm:ss.fff");
+            string formattedMessage = $"{++messageCounter:D4} [{timestamp}] {message}";
+
+            if (direction == "송신")
+            {
+                textBoxSent.AppendText(formattedMessage + Environment.NewLine);
+                textBoxSent.SelectionStart = textBoxSent.Text.Length;
+                textBoxSent.ScrollToCaret();
+            }
+            else if (direction == "수신")
+            {
+                textBoxReceived.AppendText(formattedMessage + Environment.NewLine);
+                textBoxReceived.SelectionStart = textBoxReceived.Text.Length;
+                textBoxReceived.ScrollToCaret();
             }
         }
 
@@ -220,7 +241,7 @@ namespace VHFControl
         {
             serialPort.Write(msg, 0, msg.Length);
             string hexString = BitConverter.ToString(msg).Replace("-", " ");
-            textBoxSent.Text = textBoxSent.Text + "\r\n" + hexString;
+            AppendToTextBox("송신", hexString);
 
             // 로그 기록
             LogMessage("송신", hexString);
@@ -240,10 +261,8 @@ namespace VHFControl
 
         private void ProcessReceivedData(byte[] buffer)
         {
-            string hexString = string.Join(" ", Array.ConvertAll(buffer, b => $"0x{b:X2}"));
-            textBoxReceived.AppendText(hexString + Environment.NewLine);
-            textBoxReceived.SelectionStart = textBoxReceived.Text.Length;
-            textBoxReceived.ScrollToCaret();
+            string hexString = string.Join(" ", Array.ConvertAll(buffer, b => b.ToString("X2"))); // '0x' 제거
+            AppendToTextBox("수신", hexString);
 
             // 로그 기록
             LogMessage("수신", hexString);
@@ -461,9 +480,55 @@ namespace VHFControl
 
         }
 
+        private void LoadChannelList()
+        {
+            try
+            {
+                string filePath = "vhf_ch.ini";
+                if (File.Exists(filePath))
+                {
+                    var channels = File.ReadAllLines(filePath);
+                    foreach (var channel in channels)
+                    {
+                        if (int.TryParse(channel, out int ch))
+                        {
+                            var item = new ListViewItem(ch.ToString())
+                            {
+                                Checked = false // 기본적으로 체크 해제
+                            };
+                            listView_vhfCh.Items.Add(item);
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("채널 리스트 로드 중 오류 발생: " + ex.Message);
+            }
+        }
+
+        private void SaveChannelList()
+        {
+            try
+            {
+                string filePath = "vhf_ch.ini";
+                var channels = new List<string>();
+                foreach (ListViewItem item in listView_vhfCh.Items)
+                {
+                    channels.Add(item.Text);
+                }
+                File.WriteAllLines(filePath, channels);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("채널 리스트 저장 중 오류 발생: " + ex.Message);
+            }
+        }
+
         private void Form1_Load(object sender, EventArgs e)
         {
             comboBoxBaud.SelectedIndex = 0;
+            LoadChannelList(); // 채널 리스트 로드
         }
 
         private async Task<int?> WaitForChannelResponseAsync(byte[] message, int timeoutMs = 800)
@@ -534,7 +599,7 @@ namespace VHFControl
             // 이동 횟수(step) 계산
             int stepDifference = targetIndex - currentIndex;
             byte step = (byte)Math.Abs(stepDifference);
-            byte direction = (byte)(stepDifference > 0 ? '+' : '-');
+            byte direction = (byte)(stepDifference > 0 ? '+' : '-' );
 
             // 채널 이동 메시지 전송
             byte id1 = 0x30; // ID1
@@ -627,6 +692,7 @@ namespace VHFControl
                 }
             }
 
+            SaveChannelList(); // 채널 리스트 저장
             textBoxStatus.Text = $"채널 검색 완료. {discovered.Count} 채널 발견";
         }
 
