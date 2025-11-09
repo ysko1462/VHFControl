@@ -95,23 +95,34 @@ namespace VHFControl
 
         public async Task StartListeningAsync(int localPort)
         {
-            udpClient = new UdpClient(localPort);
-            while (true)
+            try
             {
-                try
+                if (udpClient == null || udpClient.Client == null || !udpClient.Client.IsBound)
                 {
-                    var receivedResult = await udpClient.ReceiveAsync();
-                    string receivedMessage = Encoding.UTF8.GetString(receivedResult.Buffer);
-                    Console.WriteLine($"Received: {receivedMessage} from {receivedResult.RemoteEndPoint}");
+                    udpClient = new UdpClient(new IPEndPoint(IPAddress.Any, localPort));
+                }
 
-                    // Echo back the received message as acknowledgment
-                    byte[] responseBytes = Encoding.UTF8.GetBytes(receivedMessage);
-                    await udpClient.SendAsync(responseBytes, responseBytes.Length, receivedResult.RemoteEndPoint);
-                }
-                catch (Exception ex)
+                while (true)
                 {
-                    Console.WriteLine("Error during receiving: " + ex.Message);
+                    try
+                    {
+                        var receivedResult = await udpClient.ReceiveAsync();
+                        string receivedMessage = Encoding.UTF8.GetString(receivedResult.Buffer);
+                        Console.WriteLine($"Received: {receivedMessage} from {receivedResult.RemoteEndPoint}");
+
+                        // Echo back the received message as acknowledgment
+                        byte[] responseBytes = Encoding.UTF8.GetBytes(receivedMessage);
+                        await udpClient.SendAsync(responseBytes, responseBytes.Length, receivedResult.RemoteEndPoint);
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine("Error during receiving: " + ex.Message);
+                    }
                 }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("Failed to start listening: " + ex.Message);
             }
         }
 

@@ -54,6 +54,15 @@
             this.buttonCh = new System.Windows.Forms.Button();
             this.buttonCall = new System.Windows.Forms.Button();
             this.buttonTest = new System.Windows.Forms.Button();
+            this.listView_remoteIP = new System.Windows.Forms.ListView();
+            this.label2 = new System.Windows.Forms.Label();
+            this.textBox_remoteIP = new System.Windows.Forms.TextBox();
+            this.button_addRemoteIP = new System.Windows.Forms.Button();
+            this.label3 = new System.Windows.Forms.Label();
+            this.button_delRemoteIP = new System.Windows.Forms.Button();
+            this.textBox_myIP = new System.Windows.Forms.TextBox();
+            this.label4 = new System.Windows.Forms.Label();
+            this.button_openMyIP = new System.Windows.Forms.Button();
             this.SuspendLayout();
             // 
             // textBoxReceived
@@ -305,11 +314,103 @@
             this.buttonTest.Text = "Test";
             this.buttonTest.Click += new System.EventHandler(this.buttonTest_Click);
             // 
+            // listView_remoteIP
+            // 
+            this.listView_remoteIP.Alignment = System.Windows.Forms.ListViewAlignment.Default;
+            this.listView_remoteIP.HideSelection = false;
+            this.listView_remoteIP.Location = new System.Drawing.Point(777, 459);
+            this.listView_remoteIP.Name = "listView_remoteIP";
+            this.listView_remoteIP.Size = new System.Drawing.Size(261, 169);
+            this.listView_remoteIP.TabIndex = 25;
+            this.listView_remoteIP.UseCompatibleStateImageBehavior = false;
+            this.listView_remoteIP.View = System.Windows.Forms.View.List;
+            // 
+            // label2
+            // 
+            this.label2.Location = new System.Drawing.Point(775, 430);
+            this.label2.Name = "label2";
+            this.label2.Size = new System.Drawing.Size(105, 16);
+            this.label2.TabIndex = 26;
+            this.label2.Text = "리모트 함정";
+            // 
+            // textBox_remoteIP
+            // 
+            this.textBox_remoteIP.Font = new System.Drawing.Font("Consolas", 10F);
+            this.textBox_remoteIP.Location = new System.Drawing.Point(147, 503);
+            this.textBox_remoteIP.Margin = new System.Windows.Forms.Padding(3, 2, 3, 2);
+            this.textBox_remoteIP.Name = "textBox_remoteIP";
+            this.textBox_remoteIP.Size = new System.Drawing.Size(413, 23);
+            this.textBox_remoteIP.TabIndex = 27;
+            // 
+            // button_addRemoteIP
+            // 
+            this.button_addRemoteIP.Location = new System.Drawing.Point(566, 503);
+            this.button_addRemoteIP.Margin = new System.Windows.Forms.Padding(3, 2, 3, 2);
+            this.button_addRemoteIP.Name = "button_addRemoteIP";
+            this.button_addRemoteIP.Size = new System.Drawing.Size(88, 24);
+            this.button_addRemoteIP.TabIndex = 28;
+            this.button_addRemoteIP.Text = "리모트 추가";
+            this.button_addRemoteIP.Click += new System.EventHandler(this.button_addRemoteIP_Click);
+            // 
+            // label3
+            // 
+            this.label3.Location = new System.Drawing.Point(18, 507);
+            this.label3.Name = "label3";
+            this.label3.Size = new System.Drawing.Size(93, 16);
+            this.label3.TabIndex = 29;
+            this.label3.Text = "리모트 함정 IP";
+            // 
+            // button_delRemoteIP
+            // 
+            this.button_delRemoteIP.Location = new System.Drawing.Point(660, 503);
+            this.button_delRemoteIP.Margin = new System.Windows.Forms.Padding(3, 2, 3, 2);
+            this.button_delRemoteIP.Name = "button_delRemoteIP";
+            this.button_delRemoteIP.Size = new System.Drawing.Size(88, 24);
+            this.button_delRemoteIP.TabIndex = 30;
+            this.button_delRemoteIP.Text = "리모트 삭제";
+            this.button_delRemoteIP.Click += new System.EventHandler(this.button_delRemoteIP_Click);
+            // 
+            // textBox_myIP
+            // 
+            this.textBox_myIP.Font = new System.Drawing.Font("Consolas", 10F);
+            this.textBox_myIP.Location = new System.Drawing.Point(147, 542);
+            this.textBox_myIP.Margin = new System.Windows.Forms.Padding(3, 2, 3, 2);
+            this.textBox_myIP.Name = "textBox_myIP";
+            this.textBox_myIP.Size = new System.Drawing.Size(413, 23);
+            this.textBox_myIP.TabIndex = 31;
+            // 
+            // label4
+            // 
+            this.label4.Location = new System.Drawing.Point(18, 546);
+            this.label4.Name = "label4";
+            this.label4.Size = new System.Drawing.Size(70, 16);
+            this.label4.TabIndex = 32;
+            this.label4.Text = "내 함정 IP";
+            // 
+            // button_openMyIP
+            // 
+            this.button_openMyIP.Location = new System.Drawing.Point(566, 542);
+            this.button_openMyIP.Margin = new System.Windows.Forms.Padding(3, 2, 3, 2);
+            this.button_openMyIP.Name = "button_openMyIP";
+            this.button_openMyIP.Size = new System.Drawing.Size(88, 24);
+            this.button_openMyIP.TabIndex = 33;
+            this.button_openMyIP.Text = "IP 열기";
+            this.button_openMyIP.Click += new System.EventHandler(this.button_openMyIP_Click);
+            // 
             // Form1
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(7F, 12F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.ClientSize = new System.Drawing.Size(1050, 640);
+            this.Controls.Add(this.button_openMyIP);
+            this.Controls.Add(this.textBox_myIP);
+            this.Controls.Add(this.label4);
+            this.Controls.Add(this.button_delRemoteIP);
+            this.Controls.Add(this.textBox_remoteIP);
+            this.Controls.Add(this.button_addRemoteIP);
+            this.Controls.Add(this.label3);
+            this.Controls.Add(this.label2);
+            this.Controls.Add(this.listView_remoteIP);
             this.Controls.Add(this.buttonTest);
             this.Controls.Add(this.buttonCall);
             this.Controls.Add(this.buttonCh);
@@ -351,6 +452,15 @@
         private System.Windows.Forms.Button buttonCh;
         private System.Windows.Forms.Button buttonCall;
         private System.Windows.Forms.Button buttonTest;
+        private System.Windows.Forms.ListView listView_remoteIP;
+        private System.Windows.Forms.Label label2;
+        private System.Windows.Forms.TextBox textBox_remoteIP;
+        private System.Windows.Forms.Button button_addRemoteIP;
+        private System.Windows.Forms.Label label3;
+        private System.Windows.Forms.Button button_delRemoteIP;
+        private System.Windows.Forms.TextBox textBox_myIP;
+        private System.Windows.Forms.Label label4;
+        private System.Windows.Forms.Button button_openMyIP;
 
         #endregion
 

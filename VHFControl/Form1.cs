@@ -49,10 +49,49 @@ namespace VHFControl
 
         private TTSKorean ttsKorean;
 
+        private UDPTrans udpTrans; // UDPTrans 인스턴스 추가
+
+        private void SaveRemoteIPList()
+        {
+            try
+            {
+                string filePath = "remoteIP.ini";
+                var remoteIPs = new List<string>();
+                foreach (ListViewItem item in listView_remoteIP.Items)
+                {
+                    remoteIPs.Add(item.Text);
+                }
+                File.WriteAllLines(filePath, remoteIPs);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Remote IP 리스트 저장 중 오류 발생: " + ex.Message);
+            }
+        }
+
+        private void LoadRemoteIPList()
+        {
+            try
+            {
+                string filePath = "remoteIP.ini";
+                if (File.Exists(filePath))
+                {
+                    var remoteIPs = File.ReadAllLines(filePath);
+                    foreach (var remoteIP in remoteIPs)
+                    {
+                        listView_remoteIP.Items.Add(new ListViewItem(remoteIP));
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Remote IP 리스트 로드 중 오류 발생: " + ex.Message);
+            }
+        }
+
         public Form1()
         {
             base.SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
-            //InitializeFormAndControls();
             InitializeComponent();
 
             serialPort = new SerialPort();
@@ -60,7 +99,12 @@ namespace VHFControl
 
             LoadLogSettings(); // 설정 파일 읽기
 
-            this.Load += (s, e) => RefreshPortList();
+            this.Load += (s, e) => {
+                RefreshPortList();
+                LoadRemoteIPList(); // Remote IP 리스트 로드
+            };
+
+            this.FormClosing += (s, e) => SaveRemoteIPList(); // 프로그램 종료 시 Remote IP 리스트 저장
 
             ttsKorean = new TTSKorean(); // TTSKorean 인스턴스 생성
         }
@@ -204,20 +248,66 @@ namespace VHFControl
             }
         }
 
-        private void buttonWrite_Click(object sender, EventArgs e)
+        private async void buttonWrite_Click(object sender, EventArgs e)
         {
-             // TTS로 한글 문장 읽기
             string koreanText = textBoxInput.Text.Trim();
-            if (!string.IsNullOrWhiteSpace(koreanText))
+
+            if (string.IsNullOrWhiteSpace(koreanText))
             {
-                try
+                MessageBox.Show("전송할 텍스트를 입력하세요.", "입력 오류", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (listView_remoteIP.Items.Count == 0)
+            {
+                MessageBox.Show("리모트 IP가 설정되지 않았습니다.", "설정 오류", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            try
+            {
+                // Send data to all remote IPs
+                foreach (ListViewItem item in listView_remoteIP.Items)
                 {
-                    ttsKorean.Speak(koreanText);
+                    string[] parts = item.Text.Split(':');
+                    if (parts.Length == 2 && System.Net.IPAddress.TryParse(parts[0], out var ipAddress) && int.TryParse(parts[1], out int port))
+                    {
+                        udpTrans.AddDestination(parts[0], port);
+                    }
                 }
-                catch (Exception ex)
+
+                bool success = await udpTrans.SendDataAsync(koreanText);
+
+                if (success)
                 {
-                    MessageBox.Show("TTS 오류: " + ex.Message);
+                    MessageBox.Show("데이터 전송 성공", "성공", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
+                else
+                {
+                    MessageBox.Show("데이터 전송 실패", "실패", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+
+                // Start listening for acknowledgment
+                Task.Run(async () =>
+                {
+                    try
+                    {
+                        await udpTrans.StartListeningAsync(udpTrans.GetTimeout());
+                        this.Invoke((MethodInvoker)delegate
+                        {
+                            textBoxInput.Text = koreanText; // Display received acknowledgment
+                            ttsKorean.Speak(koreanText); // Speak the acknowledgment
+                        });
+                    }
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show($"수신 오류: {ex.Message}", "오류", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    }
+                });
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"전송 오류: {ex.Message}", "오류", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 
@@ -327,7 +417,7 @@ namespace VHFControl
             if (!serialPort.IsOpen)
             {
                 MessageBox.Show("시리얼 포트가 열려있지 않습니다.");
-                textBoxStatus.Text = "시리얼 포트가 열려있지 않습니다.";
+                textBoxStatus.Text = "시리얼 포트가 열려 있지 않습니다.";
                 return false;
             }
 
@@ -692,6 +782,75 @@ namespace VHFControl
                 bytes[i] = Convert.ToByte(part, 16);
             }
             return bytes;
+        }
+
+        private void button_addRemoteIP_Click(object sender, EventArgs e)
+        {
+            string input = textBox_remoteIP.Text.Trim();
+
+            // Validate input format
+            if (string.IsNullOrWhiteSpace(input) || !input.Contains(":"))
+            {
+                MessageBox.Show("올바른 형식의 IP:포트를 입력하세요.", "입력 오류", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            string[] parts = input.Split(':');
+            if (parts.Length != 2 || !System.Net.IPAddress.TryParse(parts[0], out _) || !int.TryParse(parts[1], out int port) || port < 1 || port > 65535)
+            {
+                MessageBox.Show("올바른 형식의 IP:포트를 입력하세요.", "입력 오류", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            // Add to listView_remoteIP
+            var item = new ListViewItem(input);
+            listView_remoteIP.Items.Add(item);
+        }
+
+        private void button_delRemoteIP_Click(object sender, EventArgs e)
+        {
+            // Check if any item is selected
+            if (listView_remoteIP.SelectedItems.Count == 0)
+            {
+                MessageBox.Show("삭제할 항목을 선택하세요.", "선택 오류", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            // Remove selected items
+            foreach (ListViewItem item in listView_remoteIP.SelectedItems)
+            {
+                listView_remoteIP.Items.Remove(item);
+            }
+        }
+
+        private void button_openMyIP_Click(object sender, EventArgs e)
+        {
+            string input = textBox_myIP.Text.Trim();
+
+            // Validate input format
+            if (string.IsNullOrWhiteSpace(input) || !input.Contains(":"))
+            {
+                MessageBox.Show("올바른 형식의 IP:포트를 입력하세요.", "입력 오류", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            string[] parts = input.Split(':');
+            if (parts.Length != 2 || !System.Net.IPAddress.TryParse(parts[0], out var ipAddress) || !int.TryParse(parts[1], out int port) || port < 1 || port > 65535)
+            {
+                MessageBox.Show("올바른 형식의 IP:포트를 입력하세요.", "입력 오류", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            try
+            {
+                udpTrans = new UDPTrans();
+                Task.Run(() => udpTrans.StartListeningAsync(port)); // Start listening asynchronously
+                MessageBox.Show($"UDP 포트 {port}이(가) 열렸습니다.", "성공", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"UDP 포트 열기 실패: {ex.Message}", "오류", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
     }
 }

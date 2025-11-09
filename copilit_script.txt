@@ -27,3 +27,54 @@ button_search로 송신하여 수신된 채널 번호을 listView_vhfCh에 표�
 buttonTest를 누르면 listView_vhfCh에서 선택된 채널로 이동할 수 있게 해줘. 채널 리스트 위치와 현재 채널의 차(makeMsgCh의 수)를 계산하여, step을 그 차만큼 설정하면 바로 이동할 수 있어.
 
 채널 변경의 step은 단지 그 숫자의 차를 얘기하는 것이 아니라, 채널 리스트의 이동 횟수를 이야기하는 것이야. 즉 listView_vhfCh의 리스트 개수의 차이를 얘기해. 그렇게 바꿔줘
+
+채널 스캔 후 채널 리스트는 vhf_ch.ini파일에 저장하고, 다음번 프로그램 실행시 이를 불러와서 리스트뷰에 로딩하게 해쥐
+
+시리얼 데이터를 수신하는 ProcessReceivedData()에서 데이터 prefix인 0x를 빼고 표현해줘
+
+textBoxSent는 업데이트(텍스트 데이터 추가)시 최신 데이터쪽으로 자동 스크롤 되지 않네. 수정해줘
+
+로그의 prefix인 시간은 초 이하 ms까지 표기해주고. 송수신 데이터를 표현하는 텍스트박스에도 시:분:초:ms를 prefix로 넣어서 표현해줘. 그리고 텍스박스에는 송신, 수신의 데이터 순서를 알 수 있게 송, 수신 메세지를 통합해서 일련번호를 prefix로 넣어줘
+=> 아니야. 일련번호만 통합이지, 데이터 표현은 각각의 텍스트박스인, 수신값은 textBoxReceived, 송신값은 textBoxSent에 표현해줘
+
+한글 문장을 읽어주는 tts 클래스를 만들어줘. 클래스명은 TTSKorean이야
+
+buttonWrite을 누르면 textBoxInput의 한글 문장을 읽고 TTSKorean 클래스를 이용하여 스피커로 음성 출력해줘
+
+===========클로드============
+
+윈도우의 tts기능을 좀 더 사람처럼 자연스럽게 음성 출력할 수 있는 라이브러리가 있나?
+
+오프라인에서 사용할 수 있으며, 프리웨어인 라이브러리를 추천해줘. 오픈소스면 더 좋아.  개발환경은 visual studio 2026의 c#이고, 동작환경은 윈도우11이야
+
+===============================
+
+pipertts 오픈소스 프로젝트를 가져와서 tts 기능을 만들어줘. 프로젝트 github url은 https://github.com/rhasspy/piper 이야. submodule로 추가해서 하면 될꺼 같아.
+
+buttonWrite을 누르면 textBoxInput의 한글 문장을 읽고 pipertts 라이브러리를 이용하여 스피커로 음성 출력할 수 있게 래퍼를 만들고 음성 출력 코드를 짜줘
+
+===========클로드============
+
+파이썬 없이 pipertts를 실행할 방법은 없어? 해당 프로젝트를 바이너리 실행파일로 컴파일해서 운용하는 방법 같은것을 얘기해
+
+ko_KR-kss-medium.onnx 파일이 없는데?
+
+===============================
+
+한국어를 지원하지 않아서 piper_tts에 대해 취소했어(undo). coquiTTS 프로젝트를 대체 프로젝트로 넣어줘
+
+buttonWrite을 누르면 textBoxInput의 한글 문장을 읽고 coquiTTS 라이브러리를 이용하여 스피커로 음성 출력할 수 있게 음성 출력 코드를 짜줘
+
+TTSKorean 클래스를 이용한 좀 더 자연스러운 한국어 음성 출력이 가능하게는 안되?
+
+button_addRemoteIP을 누르면 textBox_remoteIP의 IP와 포트를 읽고 IP의 형식과 포트의 형식이 맞는지 validation을 거치고, 맞다면 listView_remoteIP에 추가해. IP와 포트 사이의 구분은 콜론(:)으로 할거야
+
+button_delRemoteIP을 누르면 listView_remoteIP의 선택된 값을 삭제한다.
+
+프로그램 종료시 listView_remoteIP의 설정된 값을 remoteIP.ini에 저장하고, 프로그램 시작시 그 값을 읽어 표시해줘
+
+button_openMyIP을 누르면 textBox_myIP의 IP와 포트 정보를 읽어서 해당 UDP 포트를 열고, 송수신 준비해줘. 해당 클래스는 UDPTrasn야.
+
+buttonWrite을 누르면 textBoxInput의 한글 문장을 listView_remoteIP의 리모트 함정 IP로 UDPTrans를 이용하여 데이터를 전송하고, 해당 UDP데이터를 수신한 다른 함정의 프로그램은 수신 여부를 UDP를 이용하여 회신해주고, textBoxInput에 해당 데이터를 표시하고 그것을 TTSKorean을 이용하여 음성으로 출력해줘. 
+
+button_openMyIP을 누르고 udp포트를 열었는데, 상대방이 송신한 데이터를 수신하지 못하네. 원인이 뭐지?
