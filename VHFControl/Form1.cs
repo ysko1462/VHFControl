@@ -154,7 +154,7 @@ namespace VHFControl
             string[] ports = SerialPort.GetPortNames();
             Array.Sort(ports);
             comboBoxPort.Items.AddRange(ports);
-            if (ports.Length > 0)
+            if (ports.Length > 2)
                 comboBoxPort.SelectedIndex = 2;
         }
 
@@ -266,7 +266,15 @@ namespace VHFControl
 
             try
             {
-                // Send data to all remote IPs
+                // udpTrans should already be created by button_openMyIP and listening.
+                if (udpTrans == null)
+                {
+                    MessageBox.Show("먼저 '내 IP 열기'로 리스너를 시작하세요.", "설정 오류", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                // Prepare destinations: clear previous and add current list
+                udpTrans.ClearDestinations();
                 foreach (ListViewItem item in listView_remoteIP.Items)
                 {
                     string[] parts = item.Text.Split(':');
@@ -276,34 +284,55 @@ namespace VHFControl
                     }
                 }
 
-                bool success = await udpTrans.SendDataAsync(koreanText);
+                // Ensure listener is running - it's started in button_openMyIP
+                // Send and wait for ACKs using the same udpTrans instance
+                var results = await udpTrans.SendDataWithAckAsync(koreanText);
 
-                if (success)
+                // Update listView_remoteIP item colors based on ACK results
+                int successCount = 0;
+                foreach (ListViewItem item in listView_remoteIP.Items)
                 {
-                    MessageBox.Show("데이터 전송 성공", "성공", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    string key = item.Text.Trim();
+                    if (results.TryGetValue(key, out bool acked))
+                    {
+                        item.ForeColor = acked ? Color.Green : Color.Red;
+                        // add or update a subitem to show status if possible
+                        try
+                        {
+                            if (item.SubItems.Count > 1)
+                                item.SubItems[1].Text = acked ? "ACK" : "NOACK";
+                            else
+                                item.SubItems.Add(acked ? "ACK" : "NOACK");
+                        }
+                        catch { }
+
+                        if (acked) successCount++;
+                    }
+                    else
+                    {
+                        // no result for this destination
+                        item.ForeColor = Color.Gray;
+                        try
+                        {
+                            if (item.SubItems.Count > 1)
+                                item.SubItems[1].Text = "N/A";
+                            else
+                                item.SubItems.Add("N/A");
+                        }
+                        catch { }
+                    }
+                }
+
+                if (results.Count > 0 && successCount == results.Count)
+                {
+                    MessageBox.Show("데이터 전송 및 모든 대상에서 ACK 수신 성공", "성공", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    textBoxStatus.Text = $"전송 완료: {successCount}/{results.Count} ACK";
                 }
                 else
                 {
-                    MessageBox.Show("데이터 전송 실패", "실패", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show($"데이터 전송 완료 (ACK: {successCount}/{(results.Count==0?listView_remoteIP.Items.Count:results.Count)})", "완료", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    textBoxStatus.Text = $"전송 완료: {successCount}/{(results.Count==0?listView_remoteIP.Items.Count:results.Count)} ACK";
                 }
-
-                // Start listening for acknowledgment
-                Task.Run(async () =>
-                {
-                    try
-                    {
-                        await udpTrans.StartListeningAsync(udpTrans.GetTimeout());
-                        this.Invoke((MethodInvoker)delegate
-                        {
-                            textBoxInput.Text = koreanText; // Display received acknowledgment
-                            ttsKorean.Speak(koreanText); // Speak the acknowledgment
-                        });
-                    }
-                    catch (Exception ex)
-                    {
-                        MessageBox.Show($"수신 오류: {ex.Message}", "오류", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    }
-                });
             }
             catch (Exception ex)
             {
@@ -844,6 +873,17 @@ namespace VHFControl
             try
             {
                 udpTrans = new UDPTrans();
+                udpTrans.SetTimeout(3000);
+                udpTrans.OnMessageReceived += (msg, remote) =>
+                {
+                    // update UI on main thread
+                    this.Invoke((MethodInvoker)delegate
+                    {
+                        textBox_recvText.Text = msg; // 표시
+                        ttsKorean.Speak(msg); // TTS
+                    });
+                };
+
                 Task.Run(() => udpTrans.StartListeningAsync(port)); // Start listening asynchronously
                 MessageBox.Show($"UDP 포트 {port}이(가) 열렸습니다.", "성공", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }

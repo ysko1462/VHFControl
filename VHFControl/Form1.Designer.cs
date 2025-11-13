@@ -63,6 +63,8 @@
             this.textBox_myIP = new System.Windows.Forms.TextBox();
             this.label4 = new System.Windows.Forms.Label();
             this.button_openMyIP = new System.Windows.Forms.Button();
+            this.textBox_recvText = new System.Windows.Forms.TextBox();
+            this.label5 = new System.Windows.Forms.Label();
             this.SuspendLayout();
             // 
             // textBoxReceived
@@ -397,11 +399,30 @@
             this.button_openMyIP.Text = "IP 열기";
             this.button_openMyIP.Click += new System.EventHandler(this.button_openMyIP_Click);
             // 
+            // textBox_recvText
+            // 
+            this.textBox_recvText.Font = new System.Drawing.Font("Consolas", 10F);
+            this.textBox_recvText.Location = new System.Drawing.Point(88, 591);
+            this.textBox_recvText.Margin = new System.Windows.Forms.Padding(3, 2, 3, 2);
+            this.textBox_recvText.Name = "textBox_recvText";
+            this.textBox_recvText.Size = new System.Drawing.Size(560, 23);
+            this.textBox_recvText.TabIndex = 34;
+            // 
+            // label5
+            // 
+            this.label5.Location = new System.Drawing.Point(18, 596);
+            this.label5.Name = "label5";
+            this.label5.Size = new System.Drawing.Size(70, 16);
+            this.label5.TabIndex = 35;
+            this.label5.Text = "수신 데이터";
+            // 
             // Form1
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(7F, 12F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.ClientSize = new System.Drawing.Size(1050, 640);
+            this.Controls.Add(this.label5);
+            this.Controls.Add(this.textBox_recvText);
             this.Controls.Add(this.button_openMyIP);
             this.Controls.Add(this.textBox_myIP);
             this.Controls.Add(this.label4);
@@ -461,6 +482,8 @@
         private System.Windows.Forms.TextBox textBox_myIP;
         private System.Windows.Forms.Label label4;
         private System.Windows.Forms.Button button_openMyIP;
+        private System.Windows.Forms.TextBox textBox_recvText;
+        private System.Windows.Forms.Label label5;
 
         #endregion
 
