@@ -89,3 +89,12 @@ ACK 매핑을 구현해줘
 
 메세지 ID를 사람이 보기 쉬운 4자리로 변경하고, 리스트뷰에 대상별 마지막 전송시간과 응답시간을 추가해줘, ack 실패시 재시도  버튼도 추가해줘
 
+buttonWrite_Click시 기존의 수신처의 ack에 따른 관련 글자색 구분은 리셋 하고, 새 수신처의 ack에 따른 색을 입힐 수 있게 해줘
+
+buttonWrite_Click시 udp 패킷이 송신되고, 상대방이 수신 후, 그 ack 값을 송신하여 내가 수신한 것이 wireshark상에 캡쳐 되고 실제 수신 textbox에도 표출되는데, buttonWrite_Click 코드 상에서는 수신이 안되는 것으로 나와.
+
+udpTrans 를 싱글톤 모델로 바꿔줘
+
+form1에서 udpTrans클래스를 사용할 때, 싱글톤 형식으로 호출 및 사용할 수 있게 수정해줘
+
+udptrans 클래스의 송수신 데이터 및 open, close에 대해 log로 남겨줘. 로그 파일명은 UDPTrans, 확장자는 log, postfix로 날짜, 시간을 넣고, log 설정은 udp.ini에서 rotate size 등을 설정할 수 있게 해줘

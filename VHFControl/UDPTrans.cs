@@ -5,6 +5,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Threading.Tasks;
 using System.Collections.Concurrent;
+using System.IO;
 
 namespace VHFControl
 {
@@ -16,6 +17,13 @@ namespace VHFControl
         private int retryCount;
         private int timeout;
 
+        // logging
+        private string logFileBase;
+        private string currentLogFilePath;
+        private long maxFileSize;
+        private bool rotateLogs;
+        private readonly object logLock = new object();
+
         // Event raised when a message is received by the listener
         public event Action<string, IPEndPoint> OnMessageReceived;
 
@@ -23,33 +31,146 @@ namespace VHFControl
         // key format: "{id}|{address}:{port}"
         private ConcurrentDictionary<string, TaskCompletionSource<bool>> pendingAcks = new ConcurrentDictionary<string, TaskCompletionSource<bool>>();
 
-        public UDPTrans(int timeoutMilliseconds = 1000, int retryCount = 3)
+        // Singleton instance
+        private static UDPTrans _instance;
+        private static readonly object _lock = new object();
+
+        // Private constructor for singleton
+        private UDPTrans(int timeoutMilliseconds = 1000, int retryCount = 3)
         {
             udpSender = new UdpClient();
             destinations = new List<IPEndPoint>();
             timeout = timeoutMilliseconds;
             this.retryCount = retryCount;
+
+            // load udp logging settings from udp.ini
+            try
+            {
+                logFileBase = "UDPTrans"; // default base name
+                maxFileSize = 1048576; // 1MB
+                rotateLogs = true;
+
+                if (File.Exists("udp.ini"))
+                {
+                    foreach (var line in File.ReadAllLines("udp.ini"))
+                    {
+                        var l = line.Trim();
+                        if (string.IsNullOrEmpty(l) || l.StartsWith("#") || !l.Contains("="))
+                            continue;
+                        var parts = l.Split('=');
+                        var key = parts[0].Trim();
+                        var val = parts[1].Split(';')[0].Trim();
+                        if (string.Equals(key, "LogFileBase", StringComparison.OrdinalIgnoreCase)) logFileBase = val;
+                        else if (string.Equals(key, "MaxFileSize", StringComparison.OrdinalIgnoreCase) && long.TryParse(val, out var s)) maxFileSize = s;
+                        else if (string.Equals(key, "RotateLogs", StringComparison.OrdinalIgnoreCase) && bool.TryParse(val, out var r)) rotateLogs = r;
+                    }
+                }
+            }
+            catch
+            {
+                // ignore and use defaults
+                logFileBase = "UDPTrans";
+                maxFileSize = 1048576;
+                rotateLogs = true;
+            }
+
+            EnsureLogFile();
+            LogUdp("INFO", "UDPTrans initialized");
+        }
+
+        // Public accessor for singleton
+        public static UDPTrans Instance
+        {
+            get
+            {
+                if (_instance == null)
+                {
+                    lock (_lock)
+                    {
+                        if (_instance == null)
+                            _instance = new UDPTrans();
+                    }
+                }
+                return _instance;
+            }
+        }
+
+        // Indicates whether listener is running (bound)
+        public bool IsListening
+        {
+            get
+            {
+                try
+                {
+                    return udpListener != null && udpListener.Client != null && udpListener.Client.IsBound;
+                }
+                catch { return false; }
+            }
+        }
+
+        private void EnsureLogFile()
+        {
+            lock (logLock)
+            {
+                if (string.IsNullOrEmpty(currentLogFilePath))
+                {
+                    currentLogFilePath = $"{logFileBase}_{DateTime.Now:yyyyMMdd_HHmmss}.log";
+                    // write separator
+                    try { File.AppendAllText(currentLogFilePath, new string('-', 60) + Environment.NewLine); } catch { }
+                }
+                else if (rotateLogs)
+                {
+                    try
+                    {
+                        var fi = new FileInfo(currentLogFilePath);
+                        if (fi.Exists && fi.Length > maxFileSize)
+                        {
+                            currentLogFilePath = $"{logFileBase}_{DateTime.Now:yyyyMMdd_HHmmss}.log";
+                            File.AppendAllText(currentLogFilePath, new string('-', 60) + Environment.NewLine);
+                        }
+                    }
+                    catch { }
+                }
+            }
+        }
+
+        private void LogUdp(string prefix, string message)
+        {
+            try
+            {
+                EnsureLogFile();
+                string logEntry = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] [{prefix}] {message}" + Environment.NewLine;
+                lock (logLock)
+                {
+                    File.AppendAllText(currentLogFilePath, logEntry);
+                }
+            }
+            catch { }
         }
 
         public void AddDestination(string ip, int port)
         {
             var endpoint = new IPEndPoint(IPAddress.Parse(ip), port);
             destinations.Add(endpoint);
+            LogUdp("DEST", $"Added destination {ip}:{port}");
         }
 
         public void RemoveDestination(string ip, int port)
         {
             destinations.RemoveAll(d => d.Address.ToString() == ip && d.Port == port);
+            LogUdp("DEST", $"Removed destination {ip}:{port}");
         }
 
         public void ClearDestinations()
         {
             destinations.Clear();
+            LogUdp("DEST", "Cleared destinations");
         }
 
         public void SetRetryCount(int count)
         {
             retryCount = count;
+            LogUdp("CFG", $"RetryCount set to {count}");
         }
 
         public int GetRetryCount()
@@ -60,6 +181,7 @@ namespace VHFControl
         public void SetTimeout(int milliseconds)
         {
             timeout = milliseconds;
+            LogUdp("CFG", $"Timeout set to {milliseconds}ms");
         }
 
         public int GetTimeout()
@@ -83,10 +205,12 @@ namespace VHFControl
                     {
                         await udpSender.SendAsync(bytes, bytes.Length, destination).ConfigureAwait(false);
                         sent = true;
+                        LogUdp("SEND", $"To {destination.Address}:{destination.Port} | {data}");
                         break;
                     }
                     catch (Exception ex)
                     {
+                        LogUdp("ERROR", $"Send attempt {attempt} to {destination.Address}:{destination.Port} failed: {ex.Message}");
                         // wait a bit before retry
                         await Task.Delay(50).ConfigureAwait(false);
                     }
@@ -94,6 +218,7 @@ namespace VHFControl
 
                 if (!sent)
                 {
+                    LogUdp("SEND", $"Failed to send to {destination.Address}:{destination.Port}");
                     return false;
                 }
             }
@@ -128,10 +253,12 @@ namespace VHFControl
                     {
                         await udpSender.SendAsync(bytes, bytes.Length, destination).ConfigureAwait(false);
                         sent = true;
+                        LogUdp("SEND", $"To {destination.Address}:{destination.Port} | ID={id} | {data}");
                         break;
                     }
-                    catch
+                    catch (Exception ex)
                     {
+                        LogUdp("ERROR", $"Send attempt {attempt} to {destination.Address}:{destination.Port} failed: {ex.Message}");
                         await Task.Delay(50).ConfigureAwait(false);
                     }
                 }
@@ -151,6 +278,7 @@ namespace VHFControl
                     // timeout
                     pendingAcks.TryRemove(pendingKey, out _);
                     results[$"{destination.Address}:{destination.Port}"] = false;
+                    LogUdp("ACK", $"Timeout waiting ACK from {destination.Address}:{destination.Port} for ID={id}");
                     continue;
                 }
 
@@ -159,6 +287,7 @@ namespace VHFControl
                 pendingAcks.TryRemove(pendingKey, out _);
 
                 results[$"{destination.Address}:{destination.Port}"] = ackResult;
+                LogUdp("ACK", $"ACK from {destination.Address}:{destination.Port} for ID={id}: {ackResult}");
             }
 
             return results;
@@ -171,6 +300,7 @@ namespace VHFControl
                 if (udpListener == null || udpListener.Client == null || !udpListener.Client.IsBound)
                 {
                     udpListener = new UdpClient(new IPEndPoint(IPAddress.Any, localPort));
+                    LogUdp("INFO", $"Listener started on port {localPort}");
                 }
 
                 while (true)
@@ -179,6 +309,8 @@ namespace VHFControl
                     {
                         var receivedResult = await udpListener.ReceiveAsync().ConfigureAwait(false);
                         string receivedMessage = Encoding.UTF8.GetString(receivedResult.Buffer);
+
+                        LogUdp("RECV", $"From {receivedResult.RemoteEndPoint.Address}:{receivedResult.RemoteEndPoint.Port} | {receivedMessage}");
 
                         // If message formatted as "id|payload", parse id and payload
                         string id = null;
@@ -205,20 +337,23 @@ namespace VHFControl
                         // Echo back the received raw message (including id) as acknowledgment
                         byte[] responseBytes = Encoding.UTF8.GetBytes(receivedMessage);
                         await udpListener.SendAsync(responseBytes, responseBytes.Length, receivedResult.RemoteEndPoint).ConfigureAwait(false);
+                        LogUdp("SEND", $"ACK echo sent to {receivedResult.RemoteEndPoint.Address}:{receivedResult.RemoteEndPoint.Port} | {receivedMessage}");
                     }
                     catch (ObjectDisposedException)
                     {
+                        LogUdp("INFO", "Listener stopped (disposed)");
                         break; // listener closed
                     }
                     catch (Exception ex)
                     {
+                        LogUdp("ERROR", $"Listener exception: {ex.Message}");
                         // ignore and continue listening
                     }
                 }
             }
             catch (Exception ex)
             {
-                Console.WriteLine("Failed to start listening: " + ex.Message);
+                LogUdp("ERROR", $"Failed to start listening: {ex.Message}");
             }
         }
 
@@ -228,8 +363,9 @@ namespace VHFControl
             {
                 udpListener?.Close();
                 udpSender?.Close();
+                LogUdp("INFO", "UDPTrans closed");
             }
-            catch { }
+            catch (Exception ex) { LogUdp("ERROR", $"Close error: {ex.Message}"); }
         }
     }
 }

@@ -49,7 +49,10 @@ namespace VHFControl
 
         private TTSKorean ttsKorean;
 
-        private UDPTrans udpTrans; // UDPTrans 인스턴스 추가
+        // UDPTrans singleton instance (assigned in ctor)
+        private UDPTrans udpTrans;
+        // handler reference to avoid duplicate subscriptions
+        private Action<string, System.Net.IPEndPoint> onUdpMessageReceivedHandler;
 
         private void SaveRemoteIPList()
         {
@@ -107,6 +110,18 @@ namespace VHFControl
             this.FormClosing += (s, e) => SaveRemoteIPList(); // 프로그램 종료 시 Remote IP 리스트 저장
 
             ttsKorean = new TTSKorean(); // TTSKorean 인스턴스 생성
+
+            // use singleton instance for UDPTrans
+            udpTrans = UDPTrans.Instance;
+            // prepare handler to avoid duplicate subscription
+            onUdpMessageReceivedHandler = (msg, remote) =>
+            {
+                this.Invoke((MethodInvoker)delegate
+                {
+                    textBox_recvText.Text = msg; // 표시
+                    ttsKorean.Speak(msg); // TTS
+                });
+            };
         }
 
         private void LoadLogSettings()
@@ -282,6 +297,18 @@ namespace VHFControl
                     {
                         udpTrans.AddDestination(parts[0], port);
                     }
+                }
+
+                // Reset previous ACK colors/status before sending
+                foreach (ListViewItem item in listView_remoteIP.Items)
+                {
+                    item.ForeColor = SystemColors.ControlText; // reset to default color
+                    try
+                    {
+                        if (item.SubItems.Count > 1)
+                            item.SubItems[1].Text = string.Empty; // clear previous status
+                    }
+                    catch { }
                 }
 
                 // Ensure listener is running - it's started in button_openMyIP
@@ -872,20 +899,24 @@ namespace VHFControl
 
             try
             {
-                udpTrans = new UDPTrans();
+                // use singleton instance
+                udpTrans = UDPTrans.Instance;
                 udpTrans.SetTimeout(3000);
-                udpTrans.OnMessageReceived += (msg, remote) =>
-                {
-                    // update UI on main thread
-                    this.Invoke((MethodInvoker)delegate
-                    {
-                        textBox_recvText.Text = msg; // 표시
-                        ttsKorean.Speak(msg); // TTS
-                    });
-                };
 
-                Task.Run(() => udpTrans.StartListeningAsync(port)); // Start listening asynchronously
-                MessageBox.Show($"UDP 포트 {port}이(가) 열렸습니다.", "성공", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                // avoid duplicate subscription
+                try { udpTrans.OnMessageReceived -= onUdpMessageReceivedHandler; } catch { }
+                udpTrans.OnMessageReceived += onUdpMessageReceivedHandler;
+
+                // start listener (singleton) if not already listening
+                if (!udpTrans.IsListening)
+                {
+                    Task.Run(() => udpTrans.StartListeningAsync(port)); // Start listening asynchronously
+                    MessageBox.Show($"UDP 포트 {port}이(가) 열렸습니다.", "성공", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                else
+                {
+                    MessageBox.Show($"이미 리스너가 실행 중입니다.", "정보", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
             }
             catch (Exception ex)
             {
