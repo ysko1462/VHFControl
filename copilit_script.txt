@@ -98,3 +98,7 @@ udpTrans 를 싱글톤 모델로 바꿔줘
 form1에서 udpTrans클래스를 사용할 때, 싱글톤 형식으로 호출 및 사용할 수 있게 수정해줘
 
 udptrans 클래스의 송수신 데이터 및 open, close에 대해 log로 남겨줘. 로그 파일명은 UDPTrans, 확장자는 log, postfix로 날짜, 시간을 넣고, log 설정은 udp.ini에서 rotate size 등을 설정할 수 있게 해줘
+
+udp 송수신 소켓을 하나로 합쳐줘. 즉 button_openMyIP_Click()에서 생성한 udp 소켓을 가지고 리스닝도 하고, 송신도 할 수 있게 해줘.
+
+udp 데이터가 상대방과 계속 주고 받는 것처럼 무한 반복되네. 본인의 id를 수신하면 송신을 하지 않도록 해줘

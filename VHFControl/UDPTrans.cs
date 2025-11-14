@@ -11,8 +11,8 @@ namespace VHFControl
 {
     public class UDPTrans
     {
-        private UdpClient udpSender;
-        private UdpClient udpListener;
+        // single UdpClient used for both send and receive
+        private UdpClient udpClient;
         private List<IPEndPoint> destinations;
         private int retryCount;
         private int timeout;
@@ -38,7 +38,7 @@ namespace VHFControl
         // Private constructor for singleton
         private UDPTrans(int timeoutMilliseconds = 1000, int retryCount = 3)
         {
-            udpSender = new UdpClient();
+            udpClient = null; // will be created/ bound when StartListeningAsync is called
             destinations = new List<IPEndPoint>();
             timeout = timeoutMilliseconds;
             this.retryCount = retryCount;
@@ -102,7 +102,7 @@ namespace VHFControl
             {
                 try
                 {
-                    return udpListener != null && udpListener.Client != null && udpListener.Client.IsBound;
+                    return udpClient != null && udpClient.Client != null && udpClient.Client.IsBound;
                 }
                 catch { return false; }
             }
@@ -189,6 +189,24 @@ namespace VHFControl
             return timeout;
         }
 
+        // send using the single udpClient; if not bound/created, create a temporary client for send
+        private async Task SendBytesAsync(byte[] bytes, IPEndPoint dest)
+        {
+            if (udpClient != null && udpClient.Client != null && udpClient.Client.IsBound)
+            {
+                // use bound client
+                await udpClient.SendAsync(bytes, bytes.Length, dest).ConfigureAwait(false);
+            }
+            else
+            {
+                // use temporary client for send-only
+                using (var sender = new UdpClient())
+                {
+                    await sender.SendAsync(bytes, bytes.Length, dest).ConfigureAwait(false);
+                }
+            }
+        }
+
         public async Task<bool> SendDataAsync(string data)
         {
             if (destinations.Count == 0)
@@ -203,7 +221,7 @@ namespace VHFControl
                 {
                     try
                     {
-                        await udpSender.SendAsync(bytes, bytes.Length, destination).ConfigureAwait(false);
+                        await SendBytesAsync(bytes, destination).ConfigureAwait(false);
                         sent = true;
                         LogUdp("SEND", $"To {destination.Address}:{destination.Port} | {data}");
                         break;
@@ -211,7 +229,6 @@ namespace VHFControl
                     catch (Exception ex)
                     {
                         LogUdp("ERROR", $"Send attempt {attempt} to {destination.Address}:{destination.Port} failed: {ex.Message}");
-                        // wait a bit before retry
                         await Task.Delay(50).ConfigureAwait(false);
                     }
                 }
@@ -226,8 +243,6 @@ namespace VHFControl
             return true;
         }
 
-        // Send and wait for ACKs from each destination. The listener must be started (StartListeningAsync) to receive ACKs.
-        // Returns a map of destination string ("ip:port") to bool indicating ACK received.
         public async Task<Dictionary<string, bool>> SendDataWithAckAsync(string data)
         {
             var results = new Dictionary<string, bool>();
@@ -251,7 +266,7 @@ namespace VHFControl
                 {
                     try
                     {
-                        await udpSender.SendAsync(bytes, bytes.Length, destination).ConfigureAwait(false);
+                        await SendBytesAsync(bytes, destination).ConfigureAwait(false);
                         sent = true;
                         LogUdp("SEND", $"To {destination.Address}:{destination.Port} | ID={id} | {data}");
                         break;
@@ -297,9 +312,10 @@ namespace VHFControl
         {
             try
             {
-                if (udpListener == null || udpListener.Client == null || !udpListener.Client.IsBound)
+                if (udpClient == null || udpClient.Client == null || !udpClient.Client.IsBound)
                 {
-                    udpListener = new UdpClient(new IPEndPoint(IPAddress.Any, localPort));
+                    // create and bind the single udpClient used for both send and receive
+                    udpClient = new UdpClient(new IPEndPoint(IPAddress.Any, localPort));
                     LogUdp("INFO", $"Listener started on port {localPort}");
                 }
 
@@ -307,7 +323,7 @@ namespace VHFControl
                 {
                     try
                     {
-                        var receivedResult = await udpListener.ReceiveAsync().ConfigureAwait(false);
+                        var receivedResult = await udpClient.ReceiveAsync().ConfigureAwait(false);
                         string receivedMessage = Encoding.UTF8.GetString(receivedResult.Buffer);
 
                         LogUdp("RECV", $"From {receivedResult.RemoteEndPoint.Address}:{receivedResult.RemoteEndPoint.Port} | {receivedMessage}");
@@ -322,22 +338,28 @@ namespace VHFControl
                             payload = receivedMessage.Substring(sep + 1);
                         }
 
+                        bool isAckForMe = false;
                         if (!string.IsNullOrEmpty(id))
                         {
                             string key = $"{id}|{receivedResult.RemoteEndPoint.Address}:{receivedResult.RemoteEndPoint.Port}";
                             if (pendingAcks.TryGetValue(key, out var tcs))
                             {
+                                // This is an ACK for a message we sent; satisfy awaiting task and DO NOT echo back
                                 tcs.TrySetResult(true);
+                                isAckForMe = true;
                             }
                         }
 
                         // Raise event on receive with payload (without id)
                         OnMessageReceived?.Invoke(payload, receivedResult.RemoteEndPoint);
 
-                        // Echo back the received raw message (including id) as acknowledgment
-                        byte[] responseBytes = Encoding.UTF8.GetBytes(receivedMessage);
-                        await udpListener.SendAsync(responseBytes, responseBytes.Length, receivedResult.RemoteEndPoint).ConfigureAwait(false);
-                        LogUdp("SEND", $"ACK echo sent to {receivedResult.RemoteEndPoint.Address}:{receivedResult.RemoteEndPoint.Port} | {receivedMessage}");
+                        // Only echo back (ACK) if this message was NOT an ACK for us
+                        if (!isAckForMe)
+                        {
+                            byte[] responseBytes = Encoding.UTF8.GetBytes(receivedMessage);
+                            await udpClient.SendAsync(responseBytes, responseBytes.Length, receivedResult.RemoteEndPoint).ConfigureAwait(false);
+                            LogUdp("SEND", $"ACK echo sent to {receivedResult.RemoteEndPoint.Address}:{receivedResult.RemoteEndPoint.Port} | {receivedMessage}");
+                        }
                     }
                     catch (ObjectDisposedException)
                     {
@@ -361,8 +383,7 @@ namespace VHFControl
         {
             try
             {
-                udpListener?.Close();
-                udpSender?.Close();
+                udpClient?.Close();
                 LogUdp("INFO", "UDPTrans closed");
             }
             catch (Exception ex) { LogUdp("ERROR", $"Close error: {ex.Message}"); }
