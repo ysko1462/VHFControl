@@ -43,6 +43,21 @@ namespace VHFControl
             timeout = timeoutMilliseconds;
             this.retryCount = retryCount;
 
+            // ensure udp.ini exists with defaults
+            try
+            {
+                if (!File.Exists("udp.ini"))
+                {
+                    var defaultIni = new StringBuilder();
+                    defaultIni.AppendLine("# UDPTrans logging settings");
+                    defaultIni.AppendLine("LogFileBase=UDPTrans");
+                    defaultIni.AppendLine("MaxFileSize=1048576");
+                    defaultIni.AppendLine("RotateLogs=true");
+                    File.WriteAllText("udp.ini", defaultIni.ToString());
+                }
+            }
+            catch { }
+
             // load udp logging settings from udp.ini
             try
             {
