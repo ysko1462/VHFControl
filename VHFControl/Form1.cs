@@ -113,13 +113,60 @@ namespace VHFControl
 
             // use singleton instance for UDPTrans
             udpTrans = UDPTrans.Instance;
+
             // prepare handler to avoid duplicate subscription
             onUdpMessageReceivedHandler = (msg, remote) =>
             {
-                this.Invoke((MethodInvoker)delegate
+                // msg may be in format "<unixms>|<text>" or plain text
+                Task.Run(() =>
                 {
-                    textBox_recvText.Text = msg; // 표시
-                    ttsKorean.Speak(msg); // TTS
+                    try
+                    {
+                        string payload = msg ?? string.Empty;
+                        int sep = payload.IndexOf('|');
+                        long scheduledMs;
+                        if (sep > 0 && long.TryParse(payload.Substring(0, sep), out scheduledMs))
+                        {
+                            string body = payload.Substring(sep + 1);
+                            DateTimeOffset scheduledUtc = DateTimeOffset.FromUnixTimeMilliseconds(scheduledMs);
+                            DateTimeOffset nowUtc = DateTimeOffset.UtcNow;
+                            // update UI to show scheduled info
+                            this.Invoke((MethodInvoker)delegate
+                            {
+                                textBox_recvText.Text = $"(예약: {scheduledUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss}) {body}";
+                            });
+
+                            var delay = scheduledUtc - nowUtc;
+                            if (delay.TotalMilliseconds > 0)
+                            {
+                                double remaining = delay.TotalMilliseconds;
+                                while (remaining > int.MaxValue)
+                                {
+                                    Task.Delay(int.MaxValue).Wait();
+                                    remaining -= int.MaxValue;
+                                }
+                                Task.Delay((int)Math.Max(0, remaining)).Wait();
+                                this.Invoke((MethodInvoker)delegate { ttsKorean.Speak(body); });
+                            }
+                            else
+                            {
+                                this.Invoke((MethodInvoker)delegate { ttsKorean.Speak(body); });
+                            }
+                        }
+                        else
+                        {
+                            // immediate
+                            this.Invoke((MethodInvoker)delegate
+                            {
+                                textBox_recvText.Text = payload;
+                                ttsKorean.Speak(payload);
+                            });
+                        }
+                    }
+                    catch
+                    {
+                        // ignore
+                    }
                 });
             };
         }
@@ -281,14 +328,12 @@ namespace VHFControl
 
             try
             {
-                // udpTrans should already be created by button_openMyIP and listening.
                 if (udpTrans == null)
                 {
                     MessageBox.Show("먼저 '내 IP 열기'로 리스너를 시작하세요.", "설정 오류", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
 
-                // Prepare destinations: clear previous and add current list
                 udpTrans.ClearDestinations();
                 foreach (ListViewItem item in listView_remoteIP.Items)
                 {
@@ -299,23 +344,34 @@ namespace VHFControl
                     }
                 }
 
-                // Reset previous ACK colors/status before sending
                 foreach (ListViewItem item in listView_remoteIP.Items)
                 {
-                    item.ForeColor = SystemColors.ControlText; // reset to default color
+                    item.ForeColor = SystemColors.ControlText;
                     try
                     {
                         if (item.SubItems.Count > 1)
-                            item.SubItems[1].Text = string.Empty; // clear previous status
+                            item.SubItems[1].Text = string.Empty;
                     }
                     catch { }
                 }
 
-                // Ensure listener is running - it's started in button_openMyIP
-                // Send and wait for ACKs using the same udpTrans instance
-                var results = await udpTrans.SendDataWithAckAsync(koreanText);
+                string payloadToSend = koreanText;
+                if (checkBoxScheduleEnable != null && checkBoxScheduleEnable.Checked && dateTimePickerSchedule != null)
+                {
+                    DateTime scheduledLocal = dateTimePickerSchedule.Value;
+                    DateTimeOffset dto = new DateTimeOffset(scheduledLocal.ToUniversalTime());
+                    long unixMs = dto.ToUnixTimeMilliseconds();
+                    payloadToSend = unixMs + "|" + koreanText;
 
-                // Update listView_remoteIP item colors based on ACK results
+                    AppendToTextBox("송신", $"(예약: {scheduledLocal:yyyy-MM-dd HH:mm:ss}) {koreanText}");
+                }
+                else
+                {
+                    AppendToTextBox("송신", koreanText);
+                }
+
+                var results = await udpTrans.SendDataWithAckAsync(payloadToSend);
+
                 int successCount = 0;
                 foreach (ListViewItem item in listView_remoteIP.Items)
                 {
@@ -323,7 +379,6 @@ namespace VHFControl
                     if (results.TryGetValue(key, out bool acked))
                     {
                         item.ForeColor = acked ? Color.Green : Color.Red;
-                        // add or update a subitem to show status if possible
                         try
                         {
                             if (item.SubItems.Count > 1)
@@ -337,7 +392,6 @@ namespace VHFControl
                     }
                     else
                     {
-                        // no result for this destination
                         item.ForeColor = Color.Gray;
                         try
                         {

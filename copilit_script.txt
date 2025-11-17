@@ -104,3 +104,11 @@ udp 송수신 소켓을 하나로 합쳐줘. 즉 button_openMyIP_Click()에서 �
 udp 데이터가 상대방과 계속 주고 받는 것처럼 무한 반복되네. 본인의 id를 수신하면 송신을 하지 않도록 해줘
 
 udp.ini파일이 없으면 생성하게 해줘
+
+송신한 데이터를 수신한 곳에서는 수신 데이터를 TTS를 이용하여 음성 출력하는데, 송신데이터에서 설정한 시간이 되면 음성을 출력하는 것으로 프로토콜을 짜주고, 송신 UI에 해당 예정시간을 설정 할 수 있게 요소를 추가해줘
+
+컴파일 에러가 났네. checkBoxScheduleEnable 객체인거 같고. form1.cs 디자인에서 해당 datetimepicker와 checkbox가 안보여. 디자인에서 볼 수 있게 해줘
+
+form1.cs의 dateTimePickerSchedule 생성 및 위치, checkBoxScheduleEnable 생성 및 위치 설정을 form1.designer.cs로 옮겨줘. 디자이너에서 컴포넌트의 위치 등을 보면서 수정하고 싶어
+
+buttonWrite 아래에 배치해줘
