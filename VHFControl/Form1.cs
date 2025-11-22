@@ -6,6 +6,7 @@ using System.Windows.Forms;
 using System.Text.RegularExpressions;
 using System.IO; // 추가
 using System.Collections.Generic; // 추가
+using System.Text; // for Encoding
 
 namespace VHFControl
 {
@@ -117,50 +118,125 @@ namespace VHFControl
             // prepare handler to avoid duplicate subscription
             onUdpMessageReceivedHandler = (msg, remote) =>
             {
-                // msg may be in format "<unixms>|<text>" or plain text
-                Task.Run(() =>
+                Task.Run(async () =>
                 {
                     try
                     {
                         string payload = msg ?? string.Empty;
-                        int sep = payload.IndexOf('|');
-                        long scheduledMs;
-                        if (sep > 0 && long.TryParse(payload.Substring(0, sep), out scheduledMs))
+
+                        // extract optional schedule prefix
+                        bool hasSchedule = false;
+                        DateTimeOffset scheduledUtc = DateTimeOffset.UtcNow;
+                        int idx = payload.IndexOf('|');
+                        string body = payload;
+                        if (idx > 0 && long.TryParse(payload.Substring(0, idx), out long unixMs))
                         {
-                            string body = payload.Substring(sep + 1);
-                            DateTimeOffset scheduledUtc = DateTimeOffset.FromUnixTimeMilliseconds(scheduledMs);
-                            DateTimeOffset nowUtc = DateTimeOffset.UtcNow;
-                            // update UI to show scheduled info
+                            hasSchedule = true;
+                            scheduledUtc = DateTimeOffset.FromUnixTimeMilliseconds(unixMs);
+                            body = payload.Substring(idx + 1);
+                        }
+
+                        // If body is sequence form: SEQ|<channel>|<b64msg1>|<b64msg2>
+                        if (body.StartsWith("SEQ|", StringComparison.Ordinal))
+                        {
+                            var parts = body.Split(new[] { '|' }, 4);
+                            if (parts.Length == 4)
+                            {
+                                string targetChannel = parts[1];
+                                string msg1 = string.Empty, msg2 = string.Empty;
+                                try { msg1 = Encoding.UTF8.GetString(Convert.FromBase64String(parts[2])); } catch { }
+                                try { msg2 = Encoding.UTF8.GetString(Convert.FromBase64String(parts[3])); } catch { }
+
+                                this.Invoke((MethodInvoker)delegate
+                                {
+                                    textBox_recvText.Text = hasSchedule ? $"(예약: {scheduledUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss}) SEQ->{targetChannel}" : $"SEQ->{targetChannel}";
+                                });
+
+                                if (hasSchedule)
+                                {
+                                    var now = DateTimeOffset.UtcNow;
+                                    var delay = scheduledUtc - now;
+                                    if (delay.TotalMilliseconds > 0)
+                                        await Task.Delay(delay);
+                                }
+
+                                // get current channel from device
+                                int prevChannel = -1;
+                                try
+                                {
+                                    if (checkComport())
+                                    {
+                                        byte id1, id2;
+                                        getID(out id1, out id2);
+                                        var cur = await WaitForChannelResponseAsync(makeMsgCur(id1, id2), 1000);
+                                        if (cur.HasValue) prevChannel = cur.Value;
+                                    }
+                                }
+                                catch { prevChannel = -1; }
+
+                                // speak first message on current channel
+                                this.Invoke((MethodInvoker)delegate { ttsKorean.Speak(msg1); });
+                                await Task.Delay(2000);
+
+                                // change to target channel using serial command if possible
+                                int targetChNum = -1;
+                                if (int.TryParse(targetChannel, out targetChNum) && checkComport())
+                                {
+                                    try
+                                    {
+                                        byte id1, id2; getID(out id1, out id2);
+                                        if (prevChannel >= 0 && targetChNum != prevChannel)
+                                        {
+                                            int diff = targetChNum - prevChannel;
+                                            byte step = (byte)Math.Abs(diff);
+                                            byte dir = (byte)(diff > 0 ? '+' : '-');
+                                            var chMsg = makeMsgCh(id1, id2, dir, step);
+                                            sendMessage(chMsg);
+                                        }
+                                    }
+                                    catch { }
+                                }
+
+                                await Task.Delay(2000);
+                                this.Invoke((MethodInvoker)delegate { ttsKorean.Speak(msg2); });
+
+                                await Task.Delay(500);
+                                // restore previous channel via serial command
+                                if (prevChannel >= 0 && targetChNum >= 0 && checkComport() && prevChannel != targetChNum)
+                                {
+                                    try
+                                    {
+                                        byte id1, id2; getID(out id1, out id2);
+                                        int diff = prevChannel - targetChNum;
+                                        byte step = (byte)Math.Abs(diff);
+                                        byte dir = (byte)(diff > 0 ? '+' : '-');
+                                        var restoreMsg = makeMsgCh(id1, id2, dir, step);
+                                        sendMessage(restoreMsg);
+                                    }
+                                    catch { }
+                                }
+                            }
+                        }
+                        else
+                        {
+                            // normal message
                             this.Invoke((MethodInvoker)delegate
                             {
-                                textBox_recvText.Text = $"(예약: {scheduledUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss}) {body}";
+                                textBox_recvText.Text = hasSchedule ? $"(예약: {scheduledUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss}) {body}" : body;
                             });
 
-                            var delay = scheduledUtc - nowUtc;
-                            if (delay.TotalMilliseconds > 0)
+                            if (hasSchedule)
                             {
-                                double remaining = delay.TotalMilliseconds;
-                                while (remaining > int.MaxValue)
-                                {
-                                    Task.Delay(int.MaxValue).Wait();
-                                    remaining -= int.MaxValue;
-                                }
-                                Task.Delay((int)Math.Max(0, remaining)).Wait();
+                                var now = DateTimeOffset.UtcNow;
+                                var delay = scheduledUtc - now;
+                                if (delay.TotalMilliseconds > 0)
+                                    await Task.Delay(delay);
                                 this.Invoke((MethodInvoker)delegate { ttsKorean.Speak(body); });
                             }
                             else
                             {
                                 this.Invoke((MethodInvoker)delegate { ttsKorean.Speak(body); });
                             }
-                        }
-                        else
-                        {
-                            // immediate
-                            this.Invoke((MethodInvoker)delegate
-                            {
-                                textBox_recvText.Text = payload;
-                                ttsKorean.Speak(payload);
-                            });
                         }
                     }
                     catch
@@ -313,6 +389,9 @@ namespace VHFControl
         private async void buttonWrite_Click(object sender, EventArgs e)
         {
             string koreanText = textBoxInput.Text.Trim();
+            string koreanText2 = string.Empty;
+            if (textBoxInput2 != null)
+                koreanText2 = textBoxInput2.Text.Trim();
 
             if (string.IsNullOrWhiteSpace(koreanText))
             {
@@ -355,19 +434,44 @@ namespace VHFControl
                     catch { }
                 }
 
-                string payloadToSend = koreanText;
-                if (checkBoxScheduleEnable != null && checkBoxScheduleEnable.Checked && dateTimePickerSchedule != null)
+                string payloadToSend;
+                // If change-channel sequence checkbox is checked, send SEQ payload with base64 messages and target channel
+                if (checkBoxChangeCh != null && checkBoxChangeCh.Checked && listView_vhfCh.FocusedItem != null)
                 {
-                    DateTime scheduledLocal = dateTimePickerSchedule.Value;
-                    DateTimeOffset dto = new DateTimeOffset(scheduledLocal.ToUniversalTime());
-                    long unixMs = dto.ToUnixTimeMilliseconds();
-                    payloadToSend = unixMs + "|" + koreanText;
+                    string targetChannel = listView_vhfCh.FocusedItem.Text;
+                    string b64_1 = Convert.ToBase64String(Encoding.UTF8.GetBytes(koreanText));
+                    string b64_2 = Convert.ToBase64String(Encoding.UTF8.GetBytes(koreanText2 ?? string.Empty));
+                    string seqBody = $"SEQ|{targetChannel}|{b64_1}|{b64_2}";
 
-                    AppendToTextBox("송신", $"(예약: {scheduledLocal:yyyy-MM-dd HH:mm:ss}) {koreanText}");
+                    if (checkBoxScheduleEnable != null && checkBoxScheduleEnable.Checked && dateTimePickerSchedule != null)
+                    {
+                        DateTime scheduledLocal = dateTimePickerSchedule.Value;
+                        DateTimeOffset dto = new DateTimeOffset(scheduledLocal.ToUniversalTime());
+                        long unixMs = dto.ToUnixTimeMilliseconds();
+                        payloadToSend = unixMs + "|" + seqBody;
+                        AppendToTextBox("송신", $"(예약 SEQ: {scheduledLocal:yyyy-MM-dd HH:mm:ss}) {seqBody}");
+                    }
+                    else
+                    {
+                        payloadToSend = seqBody;
+                        AppendToTextBox("송신", seqBody);
+                    }
                 }
                 else
                 {
-                    AppendToTextBox("송신", koreanText);
+                    if (checkBoxScheduleEnable != null && checkBoxScheduleEnable.Checked && dateTimePickerSchedule != null)
+                    {
+                        DateTime scheduledLocal = dateTimePickerSchedule.Value;
+                        DateTimeOffset dto = new DateTimeOffset(scheduledLocal.ToUniversalTime());
+                        long unixMs = dto.ToUnixTimeMilliseconds();
+                        payloadToSend = unixMs + "|" + koreanText;
+                        AppendToTextBox("송신", $"(예약: {scheduledLocal:yyyy-MM-dd HH:mm:ss}) {koreanText}");
+                    }
+                    else
+                    {
+                        payloadToSend = koreanText;
+                        AppendToTextBox("송신", koreanText);
+                    }
                 }
 
                 var results = await udpTrans.SendDataWithAckAsync(payloadToSend);
