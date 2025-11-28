@@ -173,8 +173,9 @@ namespace VHFControl
                                 SafeInvoke(() => textBoxStatus.Text = $"현재 채널: {prevChannel}");
                                 LogMessage("SEQ", $"현재 채널: {prevChannel}");
 
-                                SafeInvoke(() => ttsKorean.Speak(msg1));
-                                await Task.Delay(2000).ConfigureAwait(false);
+                                // 변경: TTS 음성 출력을 TTSSpeakNow로 대체하여 완료 대기
+                                await Task.Delay(1000).ConfigureAwait(false);
+                                await TTSSpeakNow(msg1, 1000).ConfigureAwait(false);
 
                                 // change channel: index diff or numeric fallback
                                 int parsedTargetChannel = -1; int.TryParse(targetChannel, out parsedTargetChannel);
@@ -237,9 +238,10 @@ namespace VHFControl
                                     catch { }
                                 }
 
-                                await Task.Delay(2000).ConfigureAwait(false);
+                                await Task.Delay(1000).ConfigureAwait(false);
+                                // 변경: TTS 음성 출력을 TTSSpeakNow로 대체하여 완료 대기
                                 SafeInvoke(() => ttsKorean.Speak(msg2));
-                                await Task.Delay(500).ConfigureAwait(false);
+                                await TTSSpeakNow(msg2, 1000).ConfigureAwait(false);
 
                                 if (prevChannel >= 0 && parsedTargetChannel >= 0 && checkComport() && prevChannel != parsedTargetChannel && channelChanged)
                                 {
@@ -272,7 +274,9 @@ namespace VHFControl
                                 if (delay.TotalMilliseconds > 0)
                                     await Task.Delay(delay).ConfigureAwait(false);
                             }
-                            SafeInvoke(() => ttsKorean.Speak(body));
+                            await Task.Delay(1000).ConfigureAwait(false);
+                            // 변경: TTS 음성 출력을 TTSSpeakNow로 대체하여 완료 대기
+                            await TTSSpeakNow(body, 0).ConfigureAwait(false);
                         }
                     }
                     catch
@@ -1232,9 +1236,8 @@ namespace VHFControl
                 try { this.Invoke((MethodInvoker)(() => textBoxStatus.Text = $"현재 채널: {prevChannel}")); } catch { }
                 LogMessage("SEQ", $"현재 채널: {prevChannel}");
 
-                // speak first message
-                try { this.Invoke((MethodInvoker)(() => ttsKorean.Speak(msg1))); } catch { }
-                await Task.Delay(2000);
+                await Task.Delay(1000);
+                await TTSSpeakNow(msg1, 1000).ConfigureAwait(false);
 
                 byte step = 0;
                 byte dir = 0;
@@ -1260,34 +1263,33 @@ namespace VHFControl
 
                         if (prevIndex >= 0 && targetIndex >= 0)
                         {
-                            int diff = targetIndex - prevIndex;
-                            if (diff != 0)
-                            {
-                                bool flowControl = CalcStepChannel(int.Parse(targetChannel), prevChannel, out step, out dir);
-                                byte id1, id2; getID(out id1, out id2);
-                                var chMsg = makeMsgCh(id1, id2, dir, step);
-                                // log and status before sending
-                                SafeInvoke(() => textBoxStatus.Text = $"채널 변경 전송: {prevChannel} -> {snapshot[targetIndex]} (step {step}, dir {(char)dir})");
-                                LogMessage("SEQ", $"채널 변경 전송: {prevChannel} -> {snapshot[targetIndex]} (step {step}, dir {(char)dir})");
-                                sendMessage(chMsg);
-                                SafeInvoke(() => textBoxStatus.Text = "채널 변경 명령 송신됨");
-                                LogMessage("SEQ", "채널 변경 명령 송신됨");
-                                channelChanged = true;
-                            }
-                            parsedTargetChannel = snapshot[targetIndex];
+                          int diff = targetIndex - prevIndex;
+                          if (diff != 0)
+                          {
+                            bool flowControl = CalcStepChannel(int.Parse(targetChannel), prevChannel, out step, out dir);
+                            byte id1, id2; getID(out id1, out id2);
+                            var chMsg = makeMsgCh(id1, id2, dir, step);
+                            // log and status before sending
+                            SafeInvoke(() => textBoxStatus.Text = $"채널 변경 전송: {prevChannel} -> {snapshot[targetIndex]} (step {step}, dir {(char)dir})");
+                            LogMessage("SEQ", $"채널 변경 전송: {prevChannel} -> {snapshot[targetIndex]} (step {step}, dir {(char)dir})");
+                            sendMessage(chMsg);
+                            SafeInvoke(() => textBoxStatus.Text = "채널 변경 명령 송신됨");
+                            LogMessage("SEQ", "채널 변경 명령 송신됨");
+                            channelChanged = true;
+                          }
+                          parsedTargetChannel = snapshot[targetIndex];
                         }
                         else
                         {
-                            LogMessage("SEQ", $"->채널 변경할 수 없습니다. 수신된 채널이 등록되지 않았습니다.: {prevChannel} -> {targetChannel}");
-                            return;
+                          LogMessage("SEQ", $"->채널 변경할 수 없습니다. 수신된 채널이 등록되지 않았습니다.: {prevChannel} -> {targetChannel}");
+                          return;
                         }
                     }
                     catch { }
                 }
 
-                await Task.Delay(2000).ConfigureAwait(false);
-                try { this.Invoke((MethodInvoker)(() => ttsKorean.Speak(msg2))); } catch { }
-                await Task.Delay(500).ConfigureAwait(false);
+                await Task.Delay(1000);
+                await TTSSpeakNow(msg2, 1000).ConfigureAwait(false);
 
                 // restore
                 if (prevChannel >= 0 && parsedTargetChannel >= 0 && checkComport() && prevChannel != parsedTargetChannel && channelChanged)
@@ -1313,6 +1315,50 @@ namespace VHFControl
             {
                 // ignore
             }
+        }
+
+        // Centralized synchronous entry that speaks text and waits for completion, then optional post-delay
+        private async Task TTSSpeakNow(string text, int postDelayMs = 1000)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+                return;
+
+            // update status and log
+            LogMessage("TTS", text);
+            SafeInvoke(() => textBoxStatus.Text = "TTS: '" + (text.Length > 40 ? text.Substring(0, 40) + "..." : text) + "'");
+
+            try
+            {
+                // Ensure SpeakAsync is called on the UI thread if needed because SpeechSynthesizer can require it
+                if (this.IsHandleCreated && this.InvokeRequired)
+                {
+                    Task speakTask = null;
+                    var ev = new System.Threading.ManualResetEventSlim(false);
+                    this.BeginInvoke((MethodInvoker)delegate
+                    {
+                        try { speakTask = ttsKorean.SpeakAsync(text); }
+                        catch { }
+                        finally { ev.Set(); }
+                    });
+                    ev.Wait();
+                    if (speakTask != null) await speakTask.ConfigureAwait(false);
+                }
+                else
+                {
+                    var t = ttsKorean.SpeakAsync(text);
+                    await t.ConfigureAwait(false);
+                }
+            }
+            catch
+            {
+                // ignore
+            }
+
+            // post delay
+            if (postDelayMs > 0)
+                await Task.Delay(postDelayMs).ConfigureAwait(false);
+
+            SafeInvoke(() => textBoxStatus.Text = string.Empty);
         }
 
         // Helper to perform UI actions safely from background threads

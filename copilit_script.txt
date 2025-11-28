@@ -144,3 +144,15 @@ listView_vhfCh의 포커스된 item의 값(숫자, 문자)을 리팩토링되는
 listView_vhfCh리스트뷰의 값을 비동기 task에서도 사용할 수 있게, 프로그램 로딩시나, button_search을 눌러 갱신했을 때, 따로 메모리상에 저장하고 이를 이용하게 코드를 리팩토링 해줘
 
 ExecuteSeqAsync함수에서도 listView_vhfCh를 쓰지 않고, vhfChannelList 에 접근하게 수정해줘.
+
+(
+ExecuteSeqAsync()함수에서
+msg1를 송출할 때. ttsKorean.Speak()로 TTS를 한 후, TTS가 종료되는것을 기다린 다음에 1초의 딜레이를 둔 후 채널 변경을 하고, 
+msg2를 송출하고, 종료를 기다린 후 1초 후에 원래 채널로 복귀하게 수정해줘
+
+ttsKorean.Speak()로 송신하는 구현이 여러군데 있네. 모두가 위 형태로 대기할 수 있게 하려해. 차라리 리팩토링해줘, 한 함수로 msg1, msg2, delay, 에서 호출해서 동일한 로직을 탈 수 있게 수정해줘
+)
+
+msg1를 송출할 때. ttsKorean.Speak()로 TTS를 한 후, TTS가 종료되는것을 기다린 다음에 1초의 딜레이를 둔 후 채널 변경을 하고, 
+msg2를 송출하고, 종료를 기다린 후 1초 후에 원래 채널로 복귀하게 수정해줘.
+그리고 ttsKorean.Speak()를 사용하는 코드를 모두 한 함수(TTSSpeakNow)의 구현으로 리팩토링하고, 각 ttsKorea.Speak() 호출 위치에서 TTSSpeakNow()함수를 호출하는 것으로 변경해줘

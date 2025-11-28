@@ -1,5 +1,6 @@
 using System;
 using System.Speech.Synthesis;
+using System.Threading.Tasks;
 
 namespace VHFControl
 {
@@ -25,9 +26,53 @@ namespace VHFControl
         public void Speak(string text)
         {
             if (string.IsNullOrWhiteSpace(text))
-                throw new ArgumentException("Text cannot be null or empty.", nameof(text));
+                return; // no-op for empty
 
-            synthesizer.SpeakAsync(text);
+            try
+            {
+                synthesizer.SpeakAsync(text);
+            }
+            catch
+            {
+                // ignore
+            }
+        }
+
+        // Async speak that completes when TTS finishes speaking
+        public Task SpeakAsync(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+                return Task.CompletedTask;
+
+            var tcs = new TaskCompletionSource<object>();
+            EventHandler<SpeakCompletedEventArgs> handler = null;
+            handler = (s, e) =>
+            {
+                try
+                {
+                    synthesizer.SpeakCompleted -= handler;
+                    if (e.Error != null) tcs.TrySetException(e.Error);
+                    else if (e.Cancelled) tcs.TrySetCanceled();
+                    else tcs.TrySetResult(null);
+                }
+                catch (Exception ex)
+                {
+                    tcs.TrySetException(ex);
+                }
+            };
+
+            synthesizer.SpeakCompleted += handler;
+            try
+            {
+                synthesizer.SpeakAsync(text);
+            }
+            catch (Exception ex)
+            {
+                synthesizer.SpeakCompleted -= handler;
+                tcs.TrySetException(ex);
+            }
+
+            return tcs.Task;
         }
 
         public void Stop()
