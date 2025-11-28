@@ -112,3 +112,35 @@ udp.ini파일이 없으면 생성하게 해줘
 form1.cs의 dateTimePickerSchedule 생성 및 위치, checkBoxScheduleEnable 생성 및 위치 설정을 form1.designer.cs로 옮겨줘. 디자이너에서 컴포넌트의 위치 등을 보면서 수정하고 싶어
 
 buttonWrite 아래에 배치해줘
+
+checkBoxChangeCh 체크가 되어있을 때에는 메세지 송신시, textBoxInput, textBoxInput2 메세지와 listView_vhfCh에서 선택된 채널 번호를 송신하고,
+메세지를 송신 및 수신한 프로그램에서는 예약시간이 도래되었을 때, 현재 채널에서 textBoxInput 메세지를 음성으로 송출하고, 2초 뒤 listView_vhfCh 채널로 변경 후, 2초 뒤 textBoxInput2 메세지를 음성으로 송출한 후,
+송출이 다 끝났으면 원래 채널로 되돌아오게 해줘.
+
+구성해줘
+
+채널 변경을 UI상의 ListView 선택만 변경하지 않고,  makeMsgCh() 함수를 이용해서 실제 장비 채널 변경을 하게 해줘. buttonTest_Click() 함수를 참조하면 되
+
+checkBoxChangeCh 체크가 되어있을 때에는 메세지 송신시, textBoxInput, textBoxInput2 메세지와 listView_vhfCh에서 선택된 채널 번호를 송신하고,
+메세지를 송신 및 수신한 프로그램에서는 예약시간이 도래되었을 때, 현재 채널에서 textBoxInput 메세지를 음성으로 송출하고, 2초 뒤 listView_vhfCh 채널로 변경 후, 2초 뒤 textBoxInput2 메세지를 음성으로 송출한 후,
+송출이 다 끝났으면 원래 채널로 되돌아오게 하는데, 채널 변경을 UI상의 ListView 선택만 변경하지 않고,  makeMsgCh() 함수를 이용해서 실제 장비 채널 변경을 하게 해줘.(buttonTest_Click() 함수를 참조)
+또한 이러한 메세지(두 문장과 채널, 예약시간 등을 포함한 메세지) 수신한 수신부 프로그램에서도 해당 기능을 동일하게(첫째 문장 tts로 읽고, 채널을 변경 후  두번째 문장 읽기) 구현해줘
+
+seq 동작도 로컬에서 수행하게 해줘
+
+메시지 분기 코드가 많아. 전송 프로토콜을 표준화해줘. 예약이 있으면 예약 필드에 값이 들어가고, 없으면 특정 값(예약없음을 뜻하는)을 넣고, 구분값(TOKEN)을 구분, 채널이 선택되어 있으면 채널번호 필드에 값을 채우고, 없으면 특정값(채널 변경 없음을 뜻함)을 넣고, 첫번째 문구는 필수 이지만, 두번째문구가 없으면 특정값(값없음을 뜻하는)을 넣어 코드 분기로 중복 코드가 많지 않게 해줘
+
+buttonWrite_Click을 실행했을 때, 로컬에서 시리얼로 연결된 장비의 채널을 변경하지 못하고 있어(ExecuteSeqAsync함수 내의 WaitForChannelResponseAsync함수 실행중 예외처리되). 수정해줘
+
+잘못알았어. sendMessage의 AppendToTextBox("송신", hexString);에서 에러가 나네.
+
+buttonTest에서는 채널 변경이 정상적으로 이루어지는데, buttonWrite에서는 몇몇 채널(현재 채널과 떨어져있는)의 채널 변경이, 선택된 채널로 이동되지 않고 다른 채널로 돌아가
+
+아직도 오동작하고 있어. 내가 보니 test버튼은 채널 리스트의 인덱스 차이를 시리얼로 넣어줘서 잘 이동하는데, write버튼은 채널 값(숫자)의 차이를 이용하는것 같은데... 어때? 그게 맞다면 채널 리스트 인덱스로 채널 점프를 할 수 있도록 해줘
+
+buttonTest_Click 함수의 코드를 리팩토링 해줘. 채널을 찾아주는 코드를 함수로 따로 만들고, 그것을 buttonTest_Click함수와 buttonWrite함수의  ExecuteSeqAsync 타스크에서 재활용하고 싶어.
+listView_vhfCh의 포커스된 item의 값(숫자, 문자)을 리팩토링되는 함수에 넣으면(인자값), 해당 채널로 이동하는 message의 step을 listView_vhfCh의 인덱스를 이용하여 계산하여 리턴해주는 함수야.
+
+listView_vhfCh리스트뷰의 값을 비동기 task에서도 사용할 수 있게, 프로그램 로딩시나, button_search을 눌러 갱신했을 때, 따로 메모리상에 저장하고 이를 이용하게 코드를 리팩토링 해줘
+
+ExecuteSeqAsync함수에서도 listView_vhfCh를 쓰지 않고, vhfChannelList 에 접근하게 수정해줘.

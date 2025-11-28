@@ -99,10 +99,10 @@
             // textBoxInput
             // 
             this.textBoxInput.Font = new System.Drawing.Font("Consolas", 10F);
-            this.textBoxInput.Location = new System.Drawing.Point(101, 495);
+            this.textBoxInput.Location = new System.Drawing.Point(99, 324);
             this.textBoxInput.Margin = new System.Windows.Forms.Padding(3, 2, 3, 2);
             this.textBoxInput.Name = "textBoxInput";
-            this.textBoxInput.Size = new System.Drawing.Size(639, 27);
+            this.textBoxInput.Size = new System.Drawing.Size(560, 23);
             this.textBoxInput.TabIndex = 2;
             // 
             // buttonOpen
@@ -236,6 +236,7 @@
             this.textBoxID1.Name = "textBoxID1";
             this.textBoxID1.Size = new System.Drawing.Size(36, 23);
             this.textBoxID1.TabIndex = 16;
+            this.textBoxID1.Text = "0x30";
             // 
             // textBoxID2
             // 
@@ -245,6 +246,7 @@
             this.textBoxID2.Name = "textBoxID2";
             this.textBoxID2.Size = new System.Drawing.Size(36, 23);
             this.textBoxID2.TabIndex = 17;
+            this.textBoxID2.Text = "0x31";
             // 
             // labelID1
             // 
@@ -449,23 +451,23 @@
             this.checkBoxChangeCh.Location = new System.Drawing.Point(666, 451);
             this.checkBoxChangeCh.Margin = new System.Windows.Forms.Padding(3, 2, 3, 2);
             this.checkBoxChangeCh.Name = "checkBoxChangeCh";
-            this.checkBoxChangeCh.Size = new System.Drawing.Size(120, 24);
+            this.checkBoxChangeCh.Size = new System.Drawing.Size(116, 16);
             this.checkBoxChangeCh.TabIndex = 37;
             this.checkBoxChangeCh.Text = "채널 변경 시퀀스";
             // 
             // textBoxInput2
             // 
             this.textBoxInput2.Font = new System.Drawing.Font("Consolas", 10F);
-            this.textBoxInput2.Location = new System.Drawing.Point(101, 528);
+            this.textBoxInput2.Location = new System.Drawing.Point(99, 357);
             this.textBoxInput2.Margin = new System.Windows.Forms.Padding(3, 2, 3, 2);
             this.textBoxInput2.Multiline = true;
             this.textBoxInput2.Name = "textBoxInput2";
-            this.textBoxInput2.Size = new System.Drawing.Size(639, 63);
+            this.textBoxInput2.Size = new System.Drawing.Size(560, 63);
             this.textBoxInput2.TabIndex = 36;
             // 
             // label6
             // 
-            this.label6.Location = new System.Drawing.Point(18, 534);
+            this.label6.Location = new System.Drawing.Point(16, 363);
             this.label6.Name = "label6";
             this.label6.Size = new System.Drawing.Size(70, 16);
             this.label6.TabIndex = 38;
@@ -476,9 +478,7 @@
             this.AutoScaleDimensions = new System.Drawing.SizeF(7F, 12F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.ClientSize = new System.Drawing.Size(1050, 640);
-            this.Controls.Add(this.textBoxInput2);
             this.Controls.Add(this.label6);
-            this.Controls.Add(this.checkBoxChangeCh);
             this.Controls.Add(this.label5);
             this.Controls.Add(this.textBox_recvText);
             this.Controls.Add(this.button_openMyIP);

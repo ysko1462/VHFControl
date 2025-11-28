@@ -55,6 +55,10 @@ namespace VHFControl
         // handler reference to avoid duplicate subscriptions
         private Action<string, System.Net.IPEndPoint> onUdpMessageReceivedHandler;
 
+        // in-memory channel list snapshot and lock for thread-safe access
+        private List<int> vhfChannelList = new List<int>();
+        private readonly object vhfChannelLock = new object();
+
         private void SaveRemoteIPList()
         {
             try
@@ -124,19 +128,16 @@ namespace VHFControl
                     {
                         string payload = msg ?? string.Empty;
 
-                        // extract optional schedule prefix
-                        bool hasSchedule = false;
-                        DateTimeOffset scheduledUtc = DateTimeOffset.UtcNow;
-                        int idx = payload.IndexOf('|');
+                        // optional schedule prefix: <unixMs>|<body>
+                        DateTimeOffset? scheduledUtc = null;
                         string body = payload;
+                        int idx = payload.IndexOf('|');
                         if (idx > 0 && long.TryParse(payload.Substring(0, idx), out long unixMs))
                         {
-                            hasSchedule = true;
                             scheduledUtc = DateTimeOffset.FromUnixTimeMilliseconds(unixMs);
                             body = payload.Substring(idx + 1);
                         }
 
-                        // If body is sequence form: SEQ|<channel>|<b64msg1>|<b64msg2>
                         if (body.StartsWith("SEQ|", StringComparison.Ordinal))
                         {
                             var parts = body.Split(new[] { '|' }, 4);
@@ -147,96 +148,131 @@ namespace VHFControl
                                 try { msg1 = Encoding.UTF8.GetString(Convert.FromBase64String(parts[2])); } catch { }
                                 try { msg2 = Encoding.UTF8.GetString(Convert.FromBase64String(parts[3])); } catch { }
 
-                                this.Invoke((MethodInvoker)delegate
-                                {
-                                    textBox_recvText.Text = hasSchedule ? $"(예약: {scheduledUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss}) SEQ->{targetChannel}" : $"SEQ->{targetChannel}";
-                                });
+                                SafeInvoke(() => textBox_recvText.Text = scheduledUtc.HasValue ? $"(예약: {scheduledUtc.Value.ToLocalTime():yyyy-MM-dd HH:mm:ss}) SEQ->{targetChannel}" : $"SEQ->{targetChannel}");
 
-                                if (hasSchedule)
+                                if (scheduledUtc.HasValue)
                                 {
-                                    var now = DateTimeOffset.UtcNow;
-                                    var delay = scheduledUtc - now;
+                                    var delay = scheduledUtc.Value - DateTimeOffset.UtcNow;
                                     if (delay.TotalMilliseconds > 0)
-                                        await Task.Delay(delay);
+                                        await Task.Delay(delay).ConfigureAwait(false);
                                 }
 
-                                // get current channel from device
                                 int prevChannel = -1;
                                 try
                                 {
                                     if (checkComport())
                                     {
-                                        byte id1, id2;
-                                        getID(out id1, out id2);
-                                        var cur = await WaitForChannelResponseAsync(makeMsgCur(id1, id2), 1000);
-                                        if (cur.HasValue) prevChannel = cur.Value;
+                                        byte id1, id2; getID(out id1, out id2);
+                                        var cur = await WaitForChannelResponseAsync(makeMsgCur(id1, id2), 1000).ConfigureAwait(false);
+                                        if (cur.HasValue)
+                                            prevChannel = cur.Value;
                                     }
                                 }
                                 catch { prevChannel = -1; }
 
-                                // speak first message on current channel
-                                this.Invoke((MethodInvoker)delegate { ttsKorean.Speak(msg1); });
-                                await Task.Delay(2000);
+                                SafeInvoke(() => textBoxStatus.Text = $"현재 채널: {prevChannel}");
+                                LogMessage("SEQ", $"현재 채널: {prevChannel}");
 
-                                // change to target channel using serial command if possible
-                                int targetChNum = -1;
-                                if (int.TryParse(targetChannel, out targetChNum) && checkComport())
+                                SafeInvoke(() => ttsKorean.Speak(msg1));
+                                await Task.Delay(2000).ConfigureAwait(false);
+
+                                // change channel: index diff or numeric fallback
+                                int parsedTargetChannel = -1; int.TryParse(targetChannel, out parsedTargetChannel);
+                                bool channelChanged = false;
+                                if (!string.IsNullOrEmpty(targetChannel) && checkComport())
                                 {
                                     try
                                     {
-                                        byte id1, id2; getID(out id1, out id2);
-                                        if (prevChannel >= 0 && targetChNum != prevChannel)
+                                        int prevIndex = -1;
+                                        int targetIndex = -1;
+
+                                        // Access ListView safely on UI thread to find indices
+                                        SafeInvoke(() =>
                                         {
-                                            int diff = targetChNum - prevChannel;
+                                            for (int i = 0; i < listView_vhfCh.Items.Count; i++)
+                                            {
+                                                if (prevIndex < 0 && int.TryParse(listView_vhfCh.Items[i].Text, out int ch) && ch == prevChannel) prevIndex = i;
+                                                if (targetIndex < 0 && listView_vhfCh.Items[i].Text == targetChannel) targetIndex = i;
+                                                if (prevIndex >= 0 && targetIndex >= 0) break;
+                                            }
+                                        });
+
+                                        if (prevIndex >= 0 && targetIndex >= 0)
+                                        {
+                                          int diff = targetIndex - prevIndex;
+                                          if (diff != 0)
+                                          {
                                             byte step = (byte)Math.Abs(diff);
                                             byte dir = (byte)(diff > 0 ? '+' : '-');
+                                            byte id1, id2; getID(out id1, out id2);
                                             var chMsg = makeMsgCh(id1, id2, dir, step);
+                                            SafeInvoke(() => textBoxStatus.Text = $"채널 변경 전송: {prevChannel} -> {listView_vhfCh.Items[targetIndex].Text} (step {step}, dir {(char)dir})");
+                                            LogMessage("SEQ", $"채널 변경 전송: {prevChannel} -> {listView_vhfCh.Items[targetIndex].Text} (step {step}, dir {(char)dir})");
                                             sendMessage(chMsg);
+                                            SafeInvoke(() => textBoxStatus.Text = "채널 변경 명령 송신됨");
+                                            LogMessage("SEQ", "채널 변경 명령 송신됨");
+                                            channelChanged = true;
+                                          }
+                                          int.TryParse(listView_vhfCh.Items[targetIndex].Text, out parsedTargetChannel);
+                                        }
+                                        else
+                                        {
+                                          if (int.TryParse(targetChannel, out int tCh) && prevChannel >= 0 && tCh != prevChannel)
+                                          {
+                                            int diff = tCh - prevChannel;
+                                            byte step = (byte)Math.Abs(diff);
+                                            byte dir = (byte)(diff > 0 ? '+' : '-');
+                                            byte id1, id2; getID(out id1, out id2);
+                                            var chMsg = makeMsgCh(id1, id2, dir, step);
+                                            SafeInvoke(() => textBoxStatus.Text = $"채널 변경 전송: {prevChannel} -> {tCh} (step {step}, dir {(char)dir})");
+                                            LogMessage("SEQ", $"채널 변경 전송(폴백): {prevChannel} -> {tCh} (step {step}, dir {(char)dir})");
+                                            sendMessage(chMsg);
+                                            SafeInvoke(() => textBoxStatus.Text = "채널 변경 명령 송신됨(폴백)");
+                                            LogMessage("SEQ", "채널 변경 명령 송신됨(폴백)");
+                                            channelChanged = true;
+                                            parsedTargetChannel = tCh;
+                                          }
                                         }
                                     }
                                     catch { }
                                 }
 
-                                await Task.Delay(2000);
-                                this.Invoke((MethodInvoker)delegate { ttsKorean.Speak(msg2); });
+                                await Task.Delay(2000).ConfigureAwait(false);
+                                SafeInvoke(() => ttsKorean.Speak(msg2));
+                                await Task.Delay(500).ConfigureAwait(false);
 
-                                await Task.Delay(500);
-                                // restore previous channel via serial command
-                                if (prevChannel >= 0 && targetChNum >= 0 && checkComport() && prevChannel != targetChNum)
+                                if (prevChannel >= 0 && parsedTargetChannel >= 0 && checkComport() && prevChannel != parsedTargetChannel && channelChanged)
                                 {
                                     try
                                     {
+                                        int diffBack = prevChannel - parsedTargetChannel;
+                                        byte stepBack = (byte)Math.Abs(diffBack);
+                                        byte dirBack = (byte)(diffBack > 0 ? '+' : '-');
+                                        SafeInvoke(() => textBoxStatus.Text = $"채널 복원 전송: {parsedTargetChannel} -> {prevChannel} (step {stepBack}, dir {(char)dirBack})");
+                                        LogMessage("SEQ", $"채널 복원 전송: {parsedTargetChannel} -> {prevChannel} (step {stepBack}, dir {(char)dirBack})");
                                         byte id1, id2; getID(out id1, out id2);
-                                        int diff = prevChannel - targetChNum;
-                                        byte step = (byte)Math.Abs(diff);
-                                        byte dir = (byte)(diff > 0 ? '+' : '-');
-                                        var restoreMsg = makeMsgCh(id1, id2, dir, step);
+                                        var restoreMsg = makeMsgCh(id1, id2, dirBack, stepBack);
                                         sendMessage(restoreMsg);
+                                        SafeInvoke(() => textBoxStatus.Text = "채널 복원 명령 송신됨");
+                                        LogMessage("SEQ", "채널 복원 명령 송신됨");
                                     }
-                                    catch { }
+                                    catch (Exception ex)
+                                    {
+                                        LogMessage("SEQ", "채널 복원 실패: " + ex.Message);
+                                    }
                                 }
                             }
                         }
                         else
                         {
-                            // normal message
-                            this.Invoke((MethodInvoker)delegate
+                            SafeInvoke(() => textBox_recvText.Text = scheduledUtc.HasValue ? $"(예약: {scheduledUtc.Value.ToLocalTime():yyyy-MM-dd HH:mm:ss}) {body}" : body);
+                            if (scheduledUtc.HasValue)
                             {
-                                textBox_recvText.Text = hasSchedule ? $"(예약: {scheduledUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss}) {body}" : body;
-                            });
-
-                            if (hasSchedule)
-                            {
-                                var now = DateTimeOffset.UtcNow;
-                                var delay = scheduledUtc - now;
+                                var delay = scheduledUtc.Value - DateTimeOffset.UtcNow;
                                 if (delay.TotalMilliseconds > 0)
-                                    await Task.Delay(delay);
-                                this.Invoke((MethodInvoker)delegate { ttsKorean.Speak(body); });
+                                    await Task.Delay(delay).ConfigureAwait(false);
                             }
-                            else
-                            {
-                                this.Invoke((MethodInvoker)delegate { ttsKorean.Speak(body); });
-                            }
+                            SafeInvoke(() => ttsKorean.Speak(body));
                         }
                     }
                     catch
@@ -369,20 +405,40 @@ namespace VHFControl
 
         private void AppendToTextBox(string direction, string message)
         {
+            // Ensure UI updates happen on the UI thread
+            if (this.InvokeRequired)
+            {
+                try
+                {
+                    this.Invoke((MethodInvoker)(() => AppendToTextBox(direction, message)));
+                }
+                catch
+                {
+                    // ignore invoke errors
+                }
+                return;
+            }
+
             string timestamp = DateTime.Now.ToString("HH:mm:ss.fff");
             string formattedMessage = $"{++messageCounter:D4} [{timestamp}] {message}";
 
             if (direction == "송신")
             {
-                textBoxSent.AppendText(formattedMessage + Environment.NewLine);
-                textBoxSent.SelectionStart = textBoxSent.Text.Length;
-                textBoxSent.ScrollToCaret();
+                if (textBoxSent != null)
+                {
+                    textBoxSent.AppendText(formattedMessage + Environment.NewLine);
+                    textBoxSent.SelectionStart = textBoxSent.Text.Length;
+                    textBoxSent.ScrollToCaret();
+                }
             }
             else if (direction == "수신")
             {
-                textBoxReceived.AppendText(formattedMessage + Environment.NewLine);
-                textBoxReceived.SelectionStart = textBoxReceived.Text.Length;
-                textBoxReceived.ScrollToCaret();
+                if (textBoxReceived != null)
+                {
+                    textBoxReceived.AppendText(formattedMessage + Environment.NewLine);
+                    textBoxReceived.SelectionStart = textBoxReceived.Text.Length;
+                    textBoxReceived.ScrollToCaret();
+                }
             }
         }
 
@@ -456,6 +512,24 @@ namespace VHFControl
                         payloadToSend = seqBody;
                         AppendToTextBox("송신", seqBody);
                     }
+
+                    // Execute sequence locally as well (do not block UI)
+                    try
+                    {
+                        string localMsg1 = string.Empty;
+                        string localMsg2 = string.Empty;
+                        try { localMsg1 = Encoding.UTF8.GetString(Convert.FromBase64String(b64_1)); } catch { localMsg1 = string.Empty; }
+                        try { localMsg2 = Encoding.UTF8.GetString(Convert.FromBase64String(b64_2)); } catch { localMsg2 = string.Empty; }
+
+                        DateTimeOffset? scheduledUtc = null;
+                        if (checkBoxScheduleEnable != null && checkBoxScheduleEnable.Checked && dateTimePickerSchedule != null)
+                        {
+                            scheduledUtc = new DateTimeOffset(dateTimePickerSchedule.Value.ToUniversalTime());
+                        }
+
+                        Task.Run(() => ExecuteSeqAsync(targetChannel, localMsg1, localMsg2, scheduledUtc));
+                    }
+                    catch { }
                 }
                 else
                 {
@@ -510,12 +584,12 @@ namespace VHFControl
 
                 if (results.Count > 0 && successCount == results.Count)
                 {
-                    MessageBox.Show("데이터 전송 및 모든 대상에서 ACK 수신 성공", "성공", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    //MessageBox.Show("데이터 전송 및 모든 대상에서 ACK 수신 성공", "성공", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     textBoxStatus.Text = $"전송 완료: {successCount}/{results.Count} ACK";
                 }
                 else
                 {
-                    MessageBox.Show($"데이터 전송 완료 (ACK: {successCount}/{(results.Count==0?listView_remoteIP.Items.Count:results.Count)})", "완료", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    //MessageBox.Show($"데이터 전송 완료 (ACK: {successCount}/{(results.Count==0?listView_remoteIP.Items.Count:results.Count)})", "완료", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     textBoxStatus.Text = $"전송 완료: {successCount}/{(results.Count==0?listView_remoteIP.Items.Count:results.Count)} ACK";
                 }
             }
@@ -776,17 +850,22 @@ namespace VHFControl
                 if (File.Exists(filePath))
                 {
                     var channels = File.ReadAllLines(filePath);
+                    var list = new List<int>();
                     foreach (var channel in channels)
                     {
-                        if (int.TryParse(channel, out int ch))
-                        {
-                            var item = new ListViewItem(ch.ToString())
-                            {
-                                Checked = false // 기본적으로 체크 해제
-                            };
-                            listView_vhfCh.Items.Add(item);
-                        }
+                        if (int.TryParse(channel, out int ch)) list.Add(ch);
                     }
+                    // replace in-memory snapshot and update UI
+                    lock (vhfChannelLock)
+                    {
+                        vhfChannelList = list;
+                    }
+                    SafeInvoke(() =>
+                    {
+                        listView_vhfCh.Items.Clear();
+                        foreach (var ch in list)
+                            listView_vhfCh.Items.Add(new ListViewItem(ch.ToString()) { Checked = false });
+                    });
                 }
             }
             catch (Exception ex)
@@ -800,16 +879,26 @@ namespace VHFControl
             try
             {
                 string filePath = "vhf_ch.ini";
-                var channels = new List<string>();
-                foreach (ListViewItem item in listView_vhfCh.Items)
+                List<string> channels;
+                lock (vhfChannelLock)
                 {
-                    channels.Add(item.Text);
+                    channels = new List<string>(vhfChannelList.Count);
+                    foreach (var ch in vhfChannelList) channels.Add(ch.ToString());
                 }
                 File.WriteAllLines(filePath, channels);
             }
             catch (Exception ex)
             {
                 MessageBox.Show("채널 리스트 저장 중 오류 발생: " + ex.Message);
+            }
+        }
+
+        // Return a thread-safe snapshot copy of channel list
+        private List<int> GetVhfChannelSnapshot()
+        {
+            lock (vhfChannelLock)
+            {
+                return new List<int>(vhfChannelList);
             }
         }
 
@@ -856,22 +945,50 @@ namespace VHFControl
                 return;
             }
 
-            // 포커스된 채널의 인덱스 가져오기
-            int targetIndex = focusedItem.Index;
+            // target channel numeric
+            int targetChannel = int.Parse(focusedItem.Text);
 
             // 현재 채널 가져오기
-            var currentChannel = await WaitForChannelResponseAsync(makeMsgCur(0x30, 0x31), 1000);
+            var currentChannel = await WaitForChannelResponseAsync(makeMsgCur(0x30, 0x31), 1000).ConfigureAwait(false);
             if (!currentChannel.HasValue)
             {
                 MessageBox.Show("현재 채널 응답을 받지 못했습니다.");
                 return;
             }
 
-            // 현재 채널의 인덱스 찾기
-            int currentIndex = -1;
-            for (int i = 0; i < listView_vhfCh.Items.Count; i++)
+            byte step, direction;
+            bool flowControl = CalcStepChannel(targetChannel, currentChannel, out step, out direction);
+            if (!flowControl)
             {
-                if (int.TryParse(listView_vhfCh.Items[i].Text, out int channel) && channel == currentChannel.Value)
+                SafeInvoke(() => MessageBox.Show("이동 채널을 계산하지 못합니다."));
+                return;
+            }
+
+            // 채널 이동 메시지 전송
+            byte id1, id2; getID(out id1, out id2);
+            var moveMessage = makeMsgCh(id1, id2, direction, step);
+            sendMessage(moveMessage);
+
+            SafeInvoke(() => MessageBox.Show($"채널 {currentChannel.Value}에서 {focusedItem.Text}로 이동했습니다."));
+        }
+
+        private bool CalcStepChannel(int? targetChannel, int? currentChannel, out byte step, out byte direction)
+        {
+            int targetIndex = -1;
+            int currentIndex = -1;
+
+            var snapshot = GetVhfChannelSnapshot();
+            for (int i = 0; i < snapshot.Count; i++)
+            {
+                if (snapshot[i] == targetChannel)
+                {
+                    targetIndex = i;
+                    break;
+                }
+            }
+            for (int i = 0; i < snapshot.Count; i++)
+            {
+                if (snapshot[i] == currentChannel)
                 {
                     currentIndex = i;
                     break;
@@ -880,22 +997,17 @@ namespace VHFControl
 
             if (currentIndex == -1)
             {
-                MessageBox.Show("현재 채널이 리스트에 없습니다.");
-                return;
+                SafeInvoke(() => MessageBox.Show("현재 채널이 리스트에 없습니다."));
+                step = 0;
+                direction = 0;
+                return false;
             }
 
             // 이동 횟수(step) 계산
             int stepDifference = targetIndex - currentIndex;
-            byte step = (byte)Math.Abs(stepDifference);
-            byte direction = (byte)(stepDifference > 0 ? '+' : '-' );
-
-            // 채널 이동 메시지 전송
-            byte id1 = 0x30; // ID1
-            byte id2 = 0x31; // ID2
-            var moveMessage = makeMsgCh(id1, id2, direction, step);
-            sendMessage(moveMessage);
-
-            MessageBox.Show($"채널 {currentChannel.Value}에서 {focusedItem.Text}로 이동했습니다.");
+            step = (byte)Math.Abs(stepDifference);
+            direction = (byte)(stepDifference > 0 ? '+' : '-' );
+            return true;
         }
 
         private void InitializeFormAndControls()
@@ -922,7 +1034,10 @@ namespace VHFControl
                 return;
 
             // Clear existing items
-            listView_vhfCh.Items.Clear();
+            SafeInvoke(() => listView_vhfCh.Items.Clear());
+
+            // prepare new discovered list
+            var discovered = new List<int>();
 
             byte id1 = 0x30; // per user request
             byte id2 = 0x31;
@@ -937,9 +1052,8 @@ namespace VHFControl
                 return;
             }
 
-            var discovered = new System.Collections.Generic.HashSet<int>();
             discovered.Add(startCh.Value);
-            this.Invoke((MethodInvoker)(() => listView_vhfCh.Items.Add(new ListViewItem(startCh.Value.ToString()))));
+            SafeInvoke(() => listView_vhfCh.Items.Add(new ListViewItem(startCh.Value.ToString())));
 
             int consecutiveMisses = 0;
             const int maxMisses = 5;
@@ -963,14 +1077,7 @@ namespace VHFControl
                 if (!discovered.Contains(ch.Value))
                 {
                     discovered.Add(ch.Value);
-                    this.Invoke((MethodInvoker)(() =>
-                    {
-                        var item = new ListViewItem(ch.Value.ToString())
-                        {
-                            Checked = false // 기본적으로 체크 해제
-                        };
-                        listView_vhfCh.Items.Add(item);
-                    }));
+                    SafeInvoke(() => listView_vhfCh.Items.Add(new ListViewItem(ch.Value.ToString()) { Checked = false }));
                 }
                 else
                 {
@@ -980,8 +1087,13 @@ namespace VHFControl
                 }
             }
 
+            // update in-memory snapshot and persist
+            lock (vhfChannelLock)
+            {
+                vhfChannelList = new List<int>(discovered);
+            }
             SaveChannelList(); // 채널 리스트 저장
-            textBoxStatus.Text = $"채널 검색 완료. {discovered.Count} 채널 발견";
+            SafeInvoke(() => textBoxStatus.Text = $"채널 검색 완료. {discovered.Count} 채널 발견");
         }
 
         private byte[] ParseHexInput(string input)
@@ -1079,6 +1191,151 @@ namespace VHFControl
             catch (Exception ex)
             {
                 MessageBox.Show($"UDP 포트 열기 실패: {ex.Message}", "오류", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        /// <summary>
+        /// Execute SEQ locally: wait for optional schedule, speak msg1 on current channel,
+        /// change device channel to target, speak msg2, then restore original channel.
+        /// </summary>
+        private async Task ExecuteSeqAsync(string targetChannel, string msg1, string msg2, DateTimeOffset? scheduledUtc)
+        {
+            try
+            {
+                if (scheduledUtc.HasValue)
+                {
+                    var now = DateTimeOffset.UtcNow;
+                    var delay = scheduledUtc.Value - now;
+                    if (delay.TotalMilliseconds > 0)
+                        await Task.Delay(delay).ConfigureAwait(false);
+                }
+
+                int prevChannel = -1;
+                try
+                {
+                    if (checkComport())
+                    {
+                        byte id1, id2; getID(out id1, out id2);
+                        var cur = await WaitForChannelResponseAsync(makeMsgCur(id1, id2), 1000);
+                        if (!cur.HasValue)
+                        {
+                            try { this.Invoke((MethodInvoker)(() => textBoxStatus.Text = "현재 채널 응답을 받지 못했습니다.")); } catch { }
+                            LogMessage("SEQ", "현재 채널 응답을 받지 못함");
+                            return;
+                        }
+                        if (cur.HasValue) prevChannel = cur.Value;
+                    }
+                }
+                catch { prevChannel = -1; }
+
+                // report current channel
+                try { this.Invoke((MethodInvoker)(() => textBoxStatus.Text = $"현재 채널: {prevChannel}")); } catch { }
+                LogMessage("SEQ", $"현재 채널: {prevChannel}");
+
+                // speak first message
+                try { this.Invoke((MethodInvoker)(() => ttsKorean.Speak(msg1))); } catch { }
+                await Task.Delay(2000);
+
+                byte step = 0;
+                byte dir = 0;
+
+                // change to target channel using in-memory snapshot (vhfChannelList)
+                int parsedTargetChannel = -1;
+                int.TryParse(targetChannel, out parsedTargetChannel);
+                bool channelChanged = false;
+                if (!string.IsNullOrEmpty(targetChannel) && checkComport())
+                {
+                    try
+                    {
+                        var snapshot = GetVhfChannelSnapshot();
+                        int prevIndex = -1;
+                        int targetIndex = -1;
+
+                        for (int i = 0; i < snapshot.Count; i++)
+                        {
+                            if (prevIndex < 0 && snapshot[i] == prevChannel) prevIndex = i;
+                            if (targetIndex < 0 && snapshot[i].ToString() == targetChannel) targetIndex = i;
+                            if (prevIndex >= 0 && targetIndex >= 0) break;
+                        }
+
+                        if (prevIndex >= 0 && targetIndex >= 0)
+                        {
+                            int diff = targetIndex - prevIndex;
+                            if (diff != 0)
+                            {
+                                bool flowControl = CalcStepChannel(int.Parse(targetChannel), prevChannel, out step, out dir);
+                                byte id1, id2; getID(out id1, out id2);
+                                var chMsg = makeMsgCh(id1, id2, dir, step);
+                                // log and status before sending
+                                SafeInvoke(() => textBoxStatus.Text = $"채널 변경 전송: {prevChannel} -> {snapshot[targetIndex]} (step {step}, dir {(char)dir})");
+                                LogMessage("SEQ", $"채널 변경 전송: {prevChannel} -> {snapshot[targetIndex]} (step {step}, dir {(char)dir})");
+                                sendMessage(chMsg);
+                                SafeInvoke(() => textBoxStatus.Text = "채널 변경 명령 송신됨");
+                                LogMessage("SEQ", "채널 변경 명령 송신됨");
+                                channelChanged = true;
+                            }
+                            parsedTargetChannel = snapshot[targetIndex];
+                        }
+                        else
+                        {
+                            LogMessage("SEQ", $"->채널 변경할 수 없습니다. 수신된 채널이 등록되지 않았습니다.: {prevChannel} -> {targetChannel}");
+                            return;
+                        }
+                    }
+                    catch { }
+                }
+
+                await Task.Delay(2000).ConfigureAwait(false);
+                try { this.Invoke((MethodInvoker)(() => ttsKorean.Speak(msg2))); } catch { }
+                await Task.Delay(500).ConfigureAwait(false);
+
+                // restore
+                if (prevChannel >= 0 && parsedTargetChannel >= 0 && checkComport() && prevChannel != parsedTargetChannel && channelChanged)
+                {
+                    try
+                    {
+                        byte dirBack = (byte)(dir=='+' ? '-' : '+') ;
+                        SafeInvoke(() => textBoxStatus.Text = $"채널 복원 전송: {parsedTargetChannel} -> {prevChannel} (step {step}, dir {(char)dirBack})");
+                        LogMessage("SEQ", $"채널 복원 전송: {parsedTargetChannel} -> {prevChannel} (step {step}, dir {(char)dirBack})");
+                        byte id1, id2; getID(out id1, out id2);
+                        var restoreMsg = makeMsgCh(id1, id2, dirBack, step);
+                        sendMessage(restoreMsg);
+                        SafeInvoke(() => textBoxStatus.Text = "채널 복원 명령 송신됨");
+                        LogMessage("SEQ", "채널 복원 명령 송신됨");
+                    }
+                    catch (Exception ex)
+                    {
+                        LogMessage("SEQ", "채널 복원 실패: " + ex.Message);
+                    }
+                }
+            }
+            catch
+            {
+                // ignore
+            }
+        }
+
+        // Helper to perform UI actions safely from background threads
+        private void SafeInvoke(Action action)
+        {
+            if (action == null) return;
+            try
+            {
+                if (this.IsHandleCreated && this.InvokeRequired)
+                {
+                    this.BeginInvoke((MethodInvoker)delegate
+                    {
+                        try { action(); } catch { }
+                    });
+                }
+                else
+                {
+                    action();
+                }
+            }
+            catch
+            {
+                // ignore invocation errors
             }
         }
     }
