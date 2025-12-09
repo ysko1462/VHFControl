@@ -357,12 +357,7 @@ namespace VHFControl
                 return;
             }
 
-            serialPort.PortName = comboBoxPort.SelectedItem.ToString();
-            serialPort.BaudRate = int.Parse(comboBoxBaud.SelectedItem.ToString());
-            serialPort.Parity = Parity.None;
-            serialPort.DataBits = 8;
-            serialPort.StopBits = StopBits.One;
-            serialPort.Handshake = Handshake.None;      // RTS/CTS 비활성화(수동 제어)
+            InitSerialPort(comboBoxPort.SelectedItem.ToString(), int.Parse(comboBoxBaud.SelectedItem.ToString()));
 
             try
             {
@@ -375,6 +370,18 @@ namespace VHFControl
                 MessageBox.Show("포트 열기 실패: " + ex.Message);
                 textBoxStatus.Text = "포트 열기 실패: " + ex.Message;
             }
+        }
+
+        // strPortName : COM1, COM2, ...
+        // nBaudRate : 4800, 9600, 38400, 115200
+        private void InitSerialPort(string strPortName, int nBaudRate)
+        {
+            serialPort.PortName = strPortName;
+            serialPort.BaudRate = nBaudRate;
+            serialPort.Parity = Parity.None;
+            serialPort.DataBits = 8;
+            serialPort.StopBits = StopBits.One;
+            serialPort.Handshake = Handshake.None;      // RTS/CTS 비활성화(수동 제어)
         }
 
         private void buttonClose_Click(object sender, EventArgs e)
@@ -1397,20 +1404,31 @@ namespace VHFControl
 
             try
             {
-                // Toggle RTS (Request to Send)
-                serialPort.RtsEnable = !serialPort.RtsEnable;
-                string rtsStatus = serialPort.RtsEnable ? "High" : "Low";
+                setPTTOnOff(getPTTOnOff());
+                string dtrStatus = getPTTOnOff() ? "ON" : "OFF";
 
-                // Toggle DTR (Data Terminal Ready)
-                serialPort.DtrEnable = !serialPort.DtrEnable;
-                string dtrStatus = serialPort.DtrEnable ? "High" : "Low";
-
-                MessageBox.Show($"RTS: {rtsStatus}, DTR: {dtrStatus}", "GPIO 상태", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show($"DTR: {dtrStatus}", "GPIO 상태", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception ex)
             {
                 MessageBox.Show($"GPIO 제어 중 오류 발생: {ex.Message}", "오류", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
+        }
+
+        private void setPTTOnOff(bool bRx)
+        {
+            // Toggle DTR (Data Terminal Ready)
+            serialPort.DtrEnable = bRx;
+        }
+
+        private bool getPTTOnOff()
+        {
+            return serialPort.DtrEnable;
+        }
+
+        private void buttonBroadcast_Click(object sender, EventArgs e)
+        {
+
         }
     }
 }

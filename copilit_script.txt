@@ -187,3 +187,21 @@ STR-6000A Remote Conn Pin Map(D-Sub, 15Pin)
 13. BK-
 14. VDR+: VDR Audio+
 15. VDR-: VDR Audio-(GND)
+--------------------------------------------------
+
+buttonBroadcast 버튼을 누르면, PowerOn 버튼, Call 버튼, GPIO 버튼의 Click 이벤트를 실행하고, 입력 데이터의 텍스트를 TTS 하고, TTS가 끝나면, GPIO 버튼을 눌러 DTR을 High로 바꾸고, 선택된 VHF 채널로 이동하는 Test 버튼의 코드를 실행하고, 다시 GPIO버튼을 눌러 DTR를 Low로 바꾼후, 추가 데이터 필드의 글을 TTS로 방송하고, 방송이 끝나는 코드를 buttonBroadcast Click 이벤트에 만들어줘
+
+XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
+
+buttonGPIO_Click()를 리팩토링 해줘. DTR 핀만을 쓸건데(RTS 비활성), doPTTOn()함수는 DTR핀을 Low로 떨어트리고, doPTTOff()함수는 DTR 핀을 High로 올리는 코드로 만들어줘. 물론 각 함수는 serialPort 열림을 확인하여 에러를 예방해야 해
+
+InitSerialPort() : 시리얼 포트 설정
+setPTTOnOff() : DtrEnable High(Rx/Idle), Low(Tx) 설정 함수
+getPTTOnOff() : Dtr 핀 값을 읽음(High: Rx, Low : Tx)
+
+makeMsgPowerOn : 상대 단말기에 본 장비가 켜졌음을 알리는 메세지 생성
+makeMsgCall : 상대 단말기에 본 장비가 원격 조정을 요청하는 메세지 생성
+makeMsgCh : 상대 단말기의 채널을 변경하는 메세지 생성
+makeMsgCur : 상대 단말기의 현 채널을 받아오는 메세지 생성
+sendMessage : 생성된 메세지 전송
+WaitForChannelResponseAsync : 원하는 메시지를 전송하고, 일정시간 동안 상대 단말기의 응답 메세지를 대기

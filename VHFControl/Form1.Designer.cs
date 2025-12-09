@@ -71,6 +71,7 @@
             this.textBoxInput2 = new System.Windows.Forms.TextBox();
             this.label6 = new System.Windows.Forms.Label();
             this.buttonGPIO = new System.Windows.Forms.Button();
+            this.buttonBroadcast = new System.Windows.Forms.Button();
             this.SuspendLayout();
             // 
             // textBoxReceived
@@ -484,11 +485,22 @@
             this.buttonGPIO.Text = "GPIO";
             this.buttonGPIO.Click += new System.EventHandler(this.buttonGPIO_Click);
             // 
+            // buttonBroadcast
+            // 
+            this.buttonBroadcast.Location = new System.Drawing.Point(670, 357);
+            this.buttonBroadcast.Margin = new System.Windows.Forms.Padding(3, 2, 3, 2);
+            this.buttonBroadcast.Name = "buttonBroadcast";
+            this.buttonBroadcast.Size = new System.Drawing.Size(78, 24);
+            this.buttonBroadcast.TabIndex = 40;
+            this.buttonBroadcast.Text = "방송";
+            this.buttonBroadcast.Click += new System.EventHandler(this.buttonBroadcast_Click);
+            // 
             // Form1
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(7F, 12F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.ClientSize = new System.Drawing.Size(1050, 640);
+            this.Controls.Add(this.buttonBroadcast);
             this.Controls.Add(this.buttonGPIO);
             this.Controls.Add(this.label6);
             this.Controls.Add(this.label5);
@@ -564,6 +576,7 @@
         private System.Windows.Forms.TextBox textBoxInput2;
         private System.Windows.Forms.Label label6;
         private System.Windows.Forms.Button buttonGPIO;
+        private System.Windows.Forms.Button buttonBroadcast;
 
         #endregion
 
