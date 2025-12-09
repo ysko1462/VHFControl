@@ -70,6 +70,7 @@
             this.checkBoxChangeCh = new System.Windows.Forms.CheckBox();
             this.textBoxInput2 = new System.Windows.Forms.TextBox();
             this.label6 = new System.Windows.Forms.Label();
+            this.buttonGPIO = new System.Windows.Forms.Button();
             this.SuspendLayout();
             // 
             // textBoxReceived
@@ -473,11 +474,22 @@
             this.label6.TabIndex = 38;
             this.label6.Text = "추가 데이터";
             // 
+            // buttonGPIO
+            // 
+            this.buttonGPIO.Location = new System.Drawing.Point(777, 357);
+            this.buttonGPIO.Margin = new System.Windows.Forms.Padding(3, 2, 3, 2);
+            this.buttonGPIO.Name = "buttonGPIO";
+            this.buttonGPIO.Size = new System.Drawing.Size(78, 24);
+            this.buttonGPIO.TabIndex = 39;
+            this.buttonGPIO.Text = "GPIO";
+            this.buttonGPIO.Click += new System.EventHandler(this.buttonGPIO_Click);
+            // 
             // Form1
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(7F, 12F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.ClientSize = new System.Drawing.Size(1050, 640);
+            this.Controls.Add(this.buttonGPIO);
             this.Controls.Add(this.label6);
             this.Controls.Add(this.label5);
             this.Controls.Add(this.textBox_recvText);
@@ -551,6 +563,7 @@
         private System.Windows.Forms.CheckBox checkBoxChangeCh;
         private System.Windows.Forms.TextBox textBoxInput2;
         private System.Windows.Forms.Label label6;
+        private System.Windows.Forms.Button buttonGPIO;
 
         #endregion
 

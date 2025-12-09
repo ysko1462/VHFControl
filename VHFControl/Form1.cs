@@ -362,6 +362,8 @@ namespace VHFControl
             serialPort.Parity = Parity.None;
             serialPort.DataBits = 8;
             serialPort.StopBits = StopBits.One;
+            serialPort.Handshake = Handshake.None;      // RTS/CTS 비활성화(수동 제어)
+
             try
             {
                 serialPort.Open();
@@ -1382,6 +1384,32 @@ namespace VHFControl
             catch
             {
                 // ignore invocation errors
+            }
+        }
+
+        private void buttonGPIO_Click(object sender, EventArgs e)
+        {
+            if (serialPort == null || !serialPort.IsOpen)
+            {
+                MessageBox.Show("시리얼 포트가 열려있지 않습니다.", "오류", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            try
+            {
+                // Toggle RTS (Request to Send)
+                serialPort.RtsEnable = !serialPort.RtsEnable;
+                string rtsStatus = serialPort.RtsEnable ? "High" : "Low";
+
+                // Toggle DTR (Data Terminal Ready)
+                serialPort.DtrEnable = !serialPort.DtrEnable;
+                string dtrStatus = serialPort.DtrEnable ? "High" : "Low";
+
+                MessageBox.Show($"RTS: {rtsStatus}, DTR: {dtrStatus}", "GPIO 상태", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"GPIO 제어 중 오류 발생: {ex.Message}", "오류", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
     }

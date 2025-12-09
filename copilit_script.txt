@@ -156,3 +156,34 @@ ttsKorean.Speak()로 송신하는 구현이 여러군데 있네. 모두가 위 �
 msg1를 송출할 때. ttsKorean.Speak()로 TTS를 한 후, TTS가 종료되는것을 기다린 다음에 1초의 딜레이를 둔 후 채널 변경을 하고, 
 msg2를 송출하고, 종료를 기다린 후 1초 후에 원래 채널로 복귀하게 수정해줘.
 그리고 ttsKorean.Speak()를 사용하는 코드를 모두 한 함수(TTSSpeakNow)의 구현으로 리팩토링하고, 각 ttsKorea.Speak() 호출 위치에서 TTSSpeakNow()함수를 호출하는 것으로 변경해줘
+
+buttonGPIO_Click() 함수를 누르면, PL2303 USB TO RS232 칩의 Serial Pin 중 Tx, Rx, GND 이외의 핀을 C#프로그램에서 GPIO처럼 개별로 컨트롤하는데, RTS, DTR핀을 High, Low로 토글하게 해줘
+
+----------------------------------------------
+RS232 Serial Pin Map
+1. [Rx]CD(Carrier Detect): 캐리어 감지
+2. [Rx]RxD(Received Data): 수신 데이터
+3. [Tx]TxD(Transmitted Data): 송신 데이터
+4. [Tx]DTR(Data Terminial Ready): 데이터 단말기 준비됨(High:7V, Low:0V)
+5. GND(Ground): 접지
+6. [Rx]DSR(Data Set Ready): 데이터 세트 준비됨
+7. [Tx]RTS(Request to Send): 요청 전송
+8. [Rx]CTS(Clear to Send): 클리어 투 샌드
+9. [Rx]RI(Ring Indicator): 링 인디케이터
+-----------------------------------------------
+STR-6000A Remote Conn Pin Map(D-Sub, 15Pin)
+1. NC
+2. E-RxD: RS232 Rx
+3. E-TxD: RS232 Tx
+4. PTTC: PTT Signal(Tx:0V, Rx:Not 0V)=>DTR 신호 바로 연동가능
+5. GND: RS232 GND
+6. AF/MIC: Audio Signal
+7. MIC GND: Audio GND
+8. NC
+9. GND
+10. NC
+11. NC
+12. BK+
+13. BK-
+14. VDR+: VDR Audio+
+15. VDR-: VDR Audio-(GND)
