@@ -80,6 +80,8 @@ STX  CMD1 CMD2 ID1  ID2  CMD1 CMD2 CTR1 CTR2 CSUM ETX  PLD1 PLD2 PLD3
 .    F    F    0    1    C    N    F    F    .    .    %    .    .
 0x02 0x46 0x46 0x30 0x31 0x43 0x4E 0x46 0x46 0x18 0x03 0x25 0x03 0x00 (1505/Á¦ÁÖÃ»)
 02 46 46 30 31 43 4E 46 46 18 03 25 03 00
+02 46 46 30 31 43 4E 46 46 18
+0246463031434E4646 18
 
 Call Resp(VHF ->)
 .    0    1    F    F    C    N    0    1    .    .
