@@ -13,6 +13,7 @@ namespace VHFControl
     public partial class Form1 : Form
     {
         private VHFSerial vhfSerial;
+        private VHFControl controller;
         // TCS used to wait for a channel number response from device
         private TaskCompletionSource<int?> channelResponseTcs;
 
@@ -103,6 +104,7 @@ namespace VHFControl
             InitializeComponent();
 
             vhfSerial = new VHFSerial();
+            controller = new VHFControl(vhfSerial, (dir, hex) => AppendToTextBox(dir, hex));
             vhfSerial.Port.DataReceived += SerialPort_DataReceived;
 
             LoadLogSettings(); // 설정 파일 읽기
@@ -163,7 +165,7 @@ namespace VHFControl
                                     if (checkComport())
                                     {
                                         byte id1, id2; getID(out id1, out id2);
-                                        var cur = await WaitForChannelResponseAsync(makeMsgCur(id1, id2), 1000).ConfigureAwait(false);
+                                        var cur = await controller.WaitForChannelResponseAsync(controller.makeMsgCur(id1, id2), 1000).ConfigureAwait(false);
                                         if (cur.HasValue)
                                             prevChannel = cur.Value;
                                     }
@@ -206,7 +208,7 @@ namespace VHFControl
                                             byte step = (byte)Math.Abs(diff);
                                             byte dir = (byte)(diff > 0 ? '+' : '-');
                                             byte id1, id2; getID(out id1, out id2);
-                                            var chMsg = makeMsgCh(id1, id2, dir, step);
+                                            var chMsg = controller.makeMsgCh(id1, id2, dir, step);
                                             SafeInvoke(() => textBoxStatus.Text = $"채널 변경 전송: {prevChannel} -> {listView_vhfCh.Items[targetIndex].Text} (step {step}, dir {(char)dir})");
                                             LogMessage("SEQ", $"채널 변경 전송: {prevChannel} -> {listView_vhfCh.Items[targetIndex].Text} (step {step}, dir {(char)dir})");
                                             sendMessage(chMsg);
@@ -224,7 +226,7 @@ namespace VHFControl
                                             byte step = (byte)Math.Abs(diff);
                                             byte dir = (byte)(diff > 0 ? '+' : '-');
                                             byte id1, id2; getID(out id1, out id2);
-                                            var chMsg = makeMsgCh(id1, id2, dir, step);
+                                            var chMsg = controller.makeMsgCh(id1, id2, dir, step);
                                             SafeInvoke(() => textBoxStatus.Text = $"채널 변경 전송: {prevChannel} -> {tCh} (step {step}, dir {(char)dir})");
                                             LogMessage("SEQ", $"채널 변경 전송(폴백): {prevChannel} -> {tCh} (step {step}, dir {(char)dir})");
                                             sendMessage(chMsg);
@@ -253,7 +255,7 @@ namespace VHFControl
                                         SafeInvoke(() => textBoxStatus.Text = $"채널 복원 전송: {parsedTargetChannel} -> {prevChannel} (step {stepBack}, dir {(char)dirBack})");
                                         LogMessage("SEQ", $"채널 복원 전송: {parsedTargetChannel} -> {prevChannel} (step {stepBack}, dir {(char)dirBack})");
                                         byte id1, id2; getID(out id1, out id2);
-                                        var restoreMsg = makeMsgCh(id1, id2, dirBack, stepBack);
+                                        var restoreMsg = controller.makeMsgCh(id1, id2, dirBack, stepBack);
                                         sendMessage(restoreMsg);
                                         SafeInvoke(() => textBoxStatus.Text = "채널 복원 명령 송신됨");
                                         LogMessage("SEQ", "채널 복원 명령 송신됨");
@@ -606,12 +608,9 @@ namespace VHFControl
 
         private void sendMessage(byte[] msg)
         {
-            vhfSerial.Write(msg, 0, msg.Length);
-            string hexString = BitConverter.ToString(msg).Replace("-", " ");
-            AppendToTextBox("송신", hexString);
-
-            // 로그 기록
-            LogMessage("송신", hexString);
+            controller.sendMessage(msg);
+            // 로그 기록은 AppendToTextBox에 의해 수행되므로 추가 로그는 선택적으로 유지
+            LogMessage("송신", BitConverter.ToString(msg).Replace("-", " "));
         }
 
         private void SerialPort_DataReceived(object sender, SerialDataReceivedEventArgs e)
@@ -624,6 +623,8 @@ namespace VHFControl
             {
                 ProcessReceivedData(buffer);
             });
+            // also forward to controller for parsing pending channel responses
+            try { controller.OnDataReceived(buffer); } catch { }
         }
 
         private void ProcessReceivedData(byte[] buffer)
@@ -686,7 +687,7 @@ namespace VHFControl
             byte id1, id2;
             getID(out id1, out id2);
 
-            byte[] msg = makeMsgPowerOn(id1, id2);
+            byte[] msg = controller.makeMsgPowerOn(id1, id2);
             sendMessage(msg);
         }
 
@@ -829,7 +830,7 @@ namespace VHFControl
             byte id1, id2;
             getID(out id1, out id2);
 
-            byte[] msg = makeMsgCall(id1, id2);
+            byte[] msg = controller.makeMsgCall(id1, id2);
             sendMessage(msg);
 
         }
@@ -842,7 +843,7 @@ namespace VHFControl
             byte id1, id2;
             getID(out id1, out id2);
 
-            byte[] msg = makeMsgCh(id1, id2, (byte)'+', 1);
+            byte[] msg = controller.makeMsgCh(id1, id2, (byte)'+', 1);
             sendMessage(msg);
 
         }
@@ -1050,7 +1051,7 @@ namespace VHFControl
             byte step = 1;
 
             // 1) ask current channel
-            var startCh = await WaitForChannelResponseAsync(makeMsgCur(id1, id2), 1000);
+            var startCh = await controller.WaitForChannelResponseAsync(controller.makeMsgCur(id1, id2), 1000);
             if (!startCh.HasValue)
             {
                 MessageBox.Show("현재 채널 응답을 받지 못했습니다.");
@@ -1067,7 +1068,7 @@ namespace VHFControl
             for (int i = 0; i < maxSteps; i++)
             {
                 // send next channel command
-                var ch = await WaitForChannelResponseAsync(makeMsgCh(id1, id2, dir, step), 800);
+                var ch = await controller.WaitForChannelResponseAsync(controller.makeMsgCh(id1, id2, dir, step), 800);
                 if (!ch.HasValue)
                 {
                     consecutiveMisses++;
@@ -1396,7 +1397,7 @@ namespace VHFControl
 
             try
             {
-                setPTTOnOff(getPTTOnOff());
+                setPTTOnOff(!getPTTOnOff());
                 string dtrStatus = getPTTOnOff() ? "ON" : "OFF";
 
                 MessageBox.Show($"DTR: {dtrStatus}", "GPIO 상태", MessageBoxButtons.OK, MessageBoxIcon.Information);
