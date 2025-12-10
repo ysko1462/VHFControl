@@ -12,7 +12,7 @@ namespace VHFControl
 {
     public partial class Form1 : Form
     {
-        private SerialPort serialPort;
+        private VHFSerial vhfSerial;
         // TCS used to wait for a channel number response from device
         private TaskCompletionSource<int?> channelResponseTcs;
 
@@ -102,8 +102,8 @@ namespace VHFControl
             base.SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
             InitializeComponent();
 
-            serialPort = new SerialPort();
-            serialPort.DataReceived += SerialPort_DataReceived;
+            vhfSerial = new VHFSerial();
+            vhfSerial.Port.DataReceived += SerialPort_DataReceived;
 
             LoadLogSettings(); // 설정 파일 읽기
 
@@ -338,7 +338,7 @@ namespace VHFControl
 
         private void buttonOpen_Click(object sender, EventArgs e)
         {
-            if (serialPort.IsOpen)
+            if (vhfSerial.IsOpen)
             {
                 MessageBox.Show("이미 포트가 열려 있습니다.");
                 textBoxStatus.Text = "이미 포트가 열려 있습니다.";
@@ -357,13 +357,13 @@ namespace VHFControl
                 return;
             }
 
-            InitSerialPort(comboBoxPort.SelectedItem.ToString(), int.Parse(comboBoxBaud.SelectedItem.ToString()));
+            vhfSerial.InitSerialPort(comboBoxPort.SelectedItem.ToString(), int.Parse(comboBoxBaud.SelectedItem.ToString()));
 
             try
             {
-                serialPort.Open();
+                vhfSerial.Open();
                 MessageBox.Show("포트가 열렸습니다.");
-                textBoxStatus.Text = $"포트 {serialPort.PortName} opened, Baudrate: {serialPort.BaudRate}";
+                textBoxStatus.Text = $"포트 {vhfSerial.Port.PortName} opened, Baudrate: {vhfSerial.Port.BaudRate}";
             }
             catch (Exception ex)
             {
@@ -374,21 +374,13 @@ namespace VHFControl
 
         // strPortName : COM1, COM2, ...
         // nBaudRate : 4800, 9600, 38400, 115200
-        private void InitSerialPort(string strPortName, int nBaudRate)
-        {
-            serialPort.PortName = strPortName;
-            serialPort.BaudRate = nBaudRate;
-            serialPort.Parity = Parity.None;
-            serialPort.DataBits = 8;
-            serialPort.StopBits = StopBits.One;
-            serialPort.Handshake = Handshake.None;      // RTS/CTS 비활성화(수동 제어)
-        }
+        // replaced by VHFSerial.InitSerialPort
 
         private void buttonClose_Click(object sender, EventArgs e)
         {
-            if (serialPort.IsOpen)
+            if (vhfSerial.IsOpen)
             {
-                serialPort.Close();
+                vhfSerial.Close();
                 MessageBox.Show("포트가 닫혔습니다.");
                 textBoxStatus.Text = "포트가 닫혔습니다.";
             }
@@ -614,7 +606,7 @@ namespace VHFControl
 
         private void sendMessage(byte[] msg)
         {
-            serialPort.Write(msg, 0, msg.Length);
+            vhfSerial.Write(msg, 0, msg.Length);
             string hexString = BitConverter.ToString(msg).Replace("-", " ");
             AppendToTextBox("송신", hexString);
 
@@ -624,9 +616,9 @@ namespace VHFControl
 
         private void SerialPort_DataReceived(object sender, SerialDataReceivedEventArgs e)
         {
-            int bytesToRead = serialPort.BytesToRead;
+            int bytesToRead = vhfSerial.Port.BytesToRead;
             byte[] buffer = new byte[bytesToRead];
-            serialPort.Read(buffer, 0, bytesToRead);
+            vhfSerial.Read(buffer, 0, bytesToRead);
 
             this.Invoke((MethodInvoker)delegate
             {
@@ -715,7 +707,7 @@ namespace VHFControl
 
         private bool checkComport()
         {
-            if (!serialPort.IsOpen)
+            if (!vhfSerial.IsOpen)
             {
                 MessageBox.Show("시리얼 포트가 열려있지 않습니다.");
                 textBoxStatus.Text = "시리얼 포트가 열려 있지 않습니다.";
@@ -1396,7 +1388,7 @@ namespace VHFControl
 
         private void buttonGPIO_Click(object sender, EventArgs e)
         {
-            if (serialPort == null || !serialPort.IsOpen)
+            if (vhfSerial == null || !vhfSerial.IsOpen)
             {
                 MessageBox.Show("시리얼 포트가 열려있지 않습니다.", "오류", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
@@ -1418,12 +1410,12 @@ namespace VHFControl
         private void setPTTOnOff(bool bRx)
         {
             // Toggle DTR (Data Terminal Ready)
-            serialPort.DtrEnable = bRx;
+            vhfSerial.setPTTOnOff(bRx);
         }
 
         private bool getPTTOnOff()
         {
-            return serialPort.DtrEnable;
+            return vhfSerial.getPTTOnOff();
         }
 
         private void buttonBroadcast_Click(object sender, EventArgs e)
