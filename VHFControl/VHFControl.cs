@@ -20,91 +20,116 @@ namespace VHFControl
             logAndAppend = onLogAppend;
         }
 
+        // Step.1. 상대 단말기에 본 장비가 켜졌음을 알리는 메세지 생성
         public byte[] makeMsgPowerOn(byte id1, byte id2)
         {
             int i = 0;
             byte[] msg = new byte[13];
+
             msg[i++] = STX;
-            msg[i++] = FILL;
-            msg[i++] = FILL;
+            msg[i++] = FILL;    // 'F'
+            msg[i++] = FILL;    // 'F'
             msg[i++] = id1;
             msg[i++] = id2;
-            msg[i++] = 0x43; // 'C'
-            msg[i++] = 0x4E; // 'N'
-            msg[i++] = 0x3F; // '?'
+            msg[i++] = 0x43; // PAR1, 'C'
+            msg[i++] = 0x4E; // PAR2, 'N'
+            msg[i++] = 0x3F; // SAT,  '?'
             msg[i++] = makeChecksum(msg, i);
             msg[i++] = ETX;
-            msg[i++] = 0x7D;
-            msg[i++] = 0x03;
-            msg[i++] = 0x00;
+            msg[i++] = 0x7D;    // Playload1
+            msg[i++] = 0x03;    // Playload2
+            msg[i++] = 0x00;    // Playload3
+
             return msg;
         }
 
+        // Step.2. 상대 단말기에 본 장비가 원격 조정을 요청하는 메세지 생성
         public byte[] makeMsgCall(byte id1, byte id2)
         {
             int i = 0;
             byte[] msg = new byte[14];
+
             msg[i++] = STX;
-            msg[i++] = FILL;
-            msg[i++] = FILL;
+            msg[i++] = FILL;    // 'F'
+            msg[i++] = FILL;    // 'F'
             msg[i++] = id1;
             msg[i++] = id2;
-            msg[i++] = 0x43; // 'C'
-            msg[i++] = 0x4E; // 'N'
-            msg[i++] = FILL;
-            msg[i++] = FILL;
-            msg[i++] = 0x18; // checksum fixed by original
+            msg[i++] = 0x43; // PAR1, 'C'
+            msg[i++] = 0x4E; // PAR2, 'N'
+            msg[i++] = FILL;    // 'F'
+            msg[i++] = FILL;    // 'F'
+            msg[i++] = 0x18;	//makeChecksum(msg, i)? fixed value?
             msg[i++] = ETX;
-            msg[i++] = 0x25;
-            msg[i++] = 0x03;
-            msg[i++] = 0x00;
+            msg[i++] = 0x25;    // Playload1
+            msg[i++] = 0x03;    // Playload2
+            msg[i++] = 0x00;    // Playload3
+
             return msg;
         }
 
+        // 상대 단말기의 채널을 변경하는 메세지 생성
         public byte[] makeMsgCh(byte id1, byte id2, byte dir, byte step)
         {
             int i = 0;
             byte[] msg = new byte[17];
+
             msg[i++] = STX;
-            msg[i++] = FILL;
-            msg[i++] = FILL;
+            msg[i++] = FILL;    // 'F'
+            msg[i++] = FILL;    // 'F'
             msg[i++] = id1;
             msg[i++] = id2;
-            msg[i++] = 0x4D; // 'M'
-            msg[i++] = 0x43; // 'C'
-            msg[i++] = dir;  // '+' or '-'
-            msg[i++] = 0x4E; // 'N'
-            msg[i++] = (byte)(0x30 + (step / 100) % 10);
-            msg[i++] = (byte)(0x30 + (step / 10) % 10);
-            msg[i++] = (byte)(0x30 + (step) % 10);
+            msg[i++] = 0x4D; // CMD1, 'M'
+            msg[i++] = 0x43; // CMD2, 'C'
+            msg[i++] = dir;  // CTR
+            msg[i++] = 0x4E; // PARM, 'N'
+            msg[i++] = (byte)(0x30 + (step / 100) % 10); // CH1
+            msg[i++] = (byte)(0x30 + (step / 10) % 10); // CH2
+            msg[i++] = (byte)(0x30 + (step) % 10);      // CH3
+
             msg[i++] = makeChecksum(msg, i);
             msg[i++] = ETX;
-            msg[i++] = 0x11;
-            msg[i++] = 0x03;
-            msg[i++] = 0x00;
+
+            msg[i++] = 0x11;    // Playload1
+            msg[i++] = 0x03;    // Playload2
+            msg[i++] = 0x00;    // Playload3
+
             return msg;
         }
 
+        // 상대 단말기의 현 채널을 받아오는 메세지 생성
         public byte[] makeMsgCur(byte id1, byte id2)
         {
             int i = 0;
             byte[] msg = new byte[13];
+
             msg[i++] = STX;
-            msg[i++] = FILL;
-            msg[i++] = FILL;
+            msg[i++] = FILL;    // 'F'(0x46)
+            msg[i++] = FILL;    // 'F'(0x46)
             msg[i++] = id1;
             msg[i++] = id2;
-            msg[i++] = 0x53; // 'S'
-            msg[i++] = 0x54; // 'T'
-            msg[i++] = 0x3F; // '?'
+            msg[i++] = 0x53; // CMD1, 'S'
+            msg[i++] = 0x54; // CMD2, 'T'
+            msg[i++] = 0x3F; // CTR,  '?'
+
             msg[i++] = makeChecksum(msg, i);
             msg[i++] = ETX;
-            msg[i++] = 0xA9;
-            msg[i++] = 0x03;
-            msg[i++] = 0x00;
+
+            msg[i++] = 0xA9;    // Playload1
+            msg[i++] = 0x03;    // Playload2
+            msg[i++] = 0x00;    // Playload3
+
             return msg;
         }
 
+        // 체크섬 생성
+        private static byte makeChecksum(byte[] msg, int nSize)
+        {
+            UInt32 sum = 0;
+            for (int i = 1; i < nSize; i++) sum += msg[i];
+            return (byte)(sum & 0xFF);
+        }
+
+        // 생성된 메세지 전송(Serial)
         public void sendMessage(byte[] msg)
         {
             vhfSerial.Write(msg, 0, msg.Length);
@@ -115,6 +140,7 @@ namespace VHFControl
             }
         }
 
+        // 원하는 메시지를 전송하고, 일정시간 동안 상대 단말기의 응답 메세지를 대기(Task)
         public async Task<int?> WaitForChannelResponseAsync(byte[] message, int timeoutMs = 800)
         {
             if (!vhfSerial.IsOpen)
@@ -175,11 +201,6 @@ namespace VHFControl
             }
         }
 
-        private static byte makeChecksum(byte[] msg, int nSize)
-        {
-            UInt32 sum = 0;
-            for (int i = 1; i < nSize; i++) sum += msg[i];
-            return (byte)(sum & 0xFF);
-        }
+
     }
 }

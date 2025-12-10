@@ -144,7 +144,7 @@
             this.buttonPowerOn.Name = "buttonPowerOn";
             this.buttonPowerOn.Size = new System.Drawing.Size(78, 24);
             this.buttonPowerOn.TabIndex = 6;
-            this.buttonPowerOn.Text = "PowerOn";
+            this.buttonPowerOn.Text = "리모트 전원";
             this.buttonPowerOn.Click += new System.EventHandler(this.buttonPowerOn_Click);
             // 
             // labelReceived
@@ -290,9 +290,9 @@
             this.button_search.Location = new System.Drawing.Point(777, 322);
             this.button_search.Margin = new System.Windows.Forms.Padding(3, 2, 3, 2);
             this.button_search.Name = "button_search";
-            this.button_search.Size = new System.Drawing.Size(103, 24);
+            this.button_search.Size = new System.Drawing.Size(128, 24);
             this.button_search.TabIndex = 22;
-            this.button_search.Text = "채널 검색";
+            this.button_search.Text = "채널 전체 (재)검색";
             this.button_search.Click += new System.EventHandler(this.button_search_Click);
             // 
             // buttonCh
@@ -302,7 +302,7 @@
             this.buttonCh.Name = "buttonCh";
             this.buttonCh.Size = new System.Drawing.Size(78, 24);
             this.buttonCh.TabIndex = 23;
-            this.buttonCh.Text = "Channel";
+            this.buttonCh.Text = "채널 상향";
             this.buttonCh.Click += new System.EventHandler(this.buttonCh_Click);
             // 
             // buttonCall
@@ -312,7 +312,7 @@
             this.buttonCall.Name = "buttonCall";
             this.buttonCall.Size = new System.Drawing.Size(78, 24);
             this.buttonCall.TabIndex = 23;
-            this.buttonCall.Text = "Call";
+            this.buttonCall.Text = "리모트 동작";
             this.buttonCall.Click += new System.EventHandler(this.buttonCall_Click);
             // 
             // buttonTest
@@ -322,7 +322,7 @@
             this.buttonTest.Name = "buttonTest";
             this.buttonTest.Size = new System.Drawing.Size(78, 24);
             this.buttonTest.TabIndex = 24;
-            this.buttonTest.Text = "Test";
+            this.buttonTest.Text = "채널 이동";
             this.buttonTest.Click += new System.EventHandler(this.buttonTest_Click);
             // 
             // listView_remoteIP
@@ -480,9 +480,9 @@
             this.buttonGPIO.Location = new System.Drawing.Point(777, 357);
             this.buttonGPIO.Margin = new System.Windows.Forms.Padding(3, 2, 3, 2);
             this.buttonGPIO.Name = "buttonGPIO";
-            this.buttonGPIO.Size = new System.Drawing.Size(78, 24);
+            this.buttonGPIO.Size = new System.Drawing.Size(128, 24);
             this.buttonGPIO.TabIndex = 39;
-            this.buttonGPIO.Text = "GPIO";
+            this.buttonGPIO.Text = "송신(PTT) 신호";
             this.buttonGPIO.Click += new System.EventHandler(this.buttonGPIO_Click);
             // 
             // buttonBroadcast

@@ -3,7 +3,6 @@ using System.Drawing;
 using System.IO.Ports;
 using System.Threading.Tasks;
 using System.Windows.Forms;
-using System.Text.RegularExpressions;
 using System.IO; // 추가
 using System.Collections.Generic; // 추가
 using System.Text; // for Encoding
@@ -38,10 +37,6 @@ namespace VHFControl
         private TextBox textBoxID2;
         private Label labelID1;
         private Label labelID2;
-
-        const byte STX = 0x02;
-        const byte ETX = 0x03;
-        const byte FILL = 0x46; // 'F'
 
         private string logFilePath;
         private long maxFileSize;
@@ -342,19 +337,16 @@ namespace VHFControl
         {
             if (vhfSerial.IsOpen)
             {
-                MessageBox.Show("이미 포트가 열려 있습니다.");
                 textBoxStatus.Text = "이미 포트가 열려 있습니다.";
                 return;
             }
             if (comboBoxPort.SelectedItem == null)
             {
-                MessageBox.Show("COM 포트를 선택하세요.");
                 textBoxStatus.Text = "COM 포트를 선택하세요.";
                 return;
             }
             if (comboBoxBaud.SelectedItem == null)
             {
-                MessageBox.Show("Baudrate를 선택하세요.");
                 textBoxStatus.Text = "Baudrate를 선택하세요.";
                 return;
             }
@@ -364,26 +356,19 @@ namespace VHFControl
             try
             {
                 vhfSerial.Open();
-                MessageBox.Show("포트가 열렸습니다.");
                 textBoxStatus.Text = $"포트 {vhfSerial.Port.PortName} opened, Baudrate: {vhfSerial.Port.BaudRate}";
             }
             catch (Exception ex)
             {
-                MessageBox.Show("포트 열기 실패: " + ex.Message);
                 textBoxStatus.Text = "포트 열기 실패: " + ex.Message;
             }
         }
-
-        // strPortName : COM1, COM2, ...
-        // nBaudRate : 4800, 9600, 38400, 115200
-        // replaced by VHFSerial.InitSerialPort
 
         private void buttonClose_Click(object sender, EventArgs e)
         {
             if (vhfSerial.IsOpen)
             {
                 vhfSerial.Close();
-                MessageBox.Show("포트가 닫혔습니다.");
                 textBoxStatus.Text = "포트가 닫혔습니다.";
             }
             else
@@ -718,110 +703,6 @@ namespace VHFControl
             return true;
         }
 
-        private static byte[] makeMsgPowerOn(byte id1, byte id2)
-        {
-            int i = 0;
-            byte[] msg = new byte[13];
-
-            msg[i++] = STX;
-            msg[i++] = FILL;    // 'F'
-            msg[i++] = FILL;    // 'F'
-            msg[i++] = id1;
-            msg[i++] = id2;
-            msg[i++] = 0x43; // PAR1, 'C'
-            msg[i++] = 0x4E; // PAR2, 'N'
-            msg[i++] = 0x3F; // SAT,  '?'
-            msg[i++] = makeChecksum(msg, i);
-            msg[i++] = ETX;
-            msg[i++] = 0x7D;    // Playload1
-            msg[i++] = 0x03;    // Playload2
-            msg[i++] = 0x00;    // Playload3
-
-            return msg;
-        }
-
-        private static byte[] makeMsgCall(byte id1, byte id2)
-        {
-            int i = 0;
-            byte[] msg = new byte[14];
-
-            msg[i++] = STX;
-            msg[i++] = FILL;    // 'F'
-            msg[i++] = FILL;    // 'F'
-            msg[i++] = id1;
-            msg[i++] = id2;
-            msg[i++] = 0x43; // PAR1, 'C'
-            msg[i++] = 0x4E; // PAR2, 'N'
-            msg[i++] = FILL;    // 'F'
-            msg[i++] = FILL;    // 'F'
-            msg[i++] = 0x18;	//makeChecksum(msg, i);
-            msg[i++] = ETX;
-            msg[i++] = 0x25;    // Playload1
-            msg[i++] = 0x03;    // Playload2
-            msg[i++] = 0x00;    // Playload3
-
-            return msg;
-        }
-
-        private static byte[] makeMsgCh(byte id1, byte id2, byte dir, byte step)
-        {
-            int i = 0;
-            byte[] msg = new byte[17];
-
-            msg[i++] = STX;
-            msg[i++] = FILL;    // 'F'
-            msg[i++] = FILL;    // 'F'
-            msg[i++] = id1;
-            msg[i++] = id2;
-            msg[i++] = 0x4D; // CMD1, 'M'
-            msg[i++] = 0x43; // CMD2, 'C'
-            msg[i++] = dir;  // CTR
-            msg[i++] = 0x4E; // PARM, 'N'
-            msg[i++] = (byte)(0x30 + (step / 100) % 10); // CH1
-            msg[i++] = (byte)(0x30 + (step / 10) % 10); // CH2
-            msg[i++] = (byte)(0x30 + (step) % 10);      // CH3
-
-            msg[i++] = makeChecksum(msg, i);
-            msg[i++] = ETX;
-
-            msg[i++] = 0x11;    // Playload1
-            msg[i++] = 0x03;    // Playload2
-            msg[i++] = 0x00;    // Playload3
-
-            return msg;
-        }
-
-        private static byte[] makeMsgCur(byte id1, byte id2)
-        {
-            int i = 0;
-            byte[] msg = new byte[13];
-
-            msg[i++] = STX;
-            msg[i++] = FILL;    // 'F'(0x46)
-            msg[i++] = FILL;    // 'F'(0x46)
-            msg[i++] = id1;
-            msg[i++] = id2;
-            msg[i++] = 0x53; // CMD1, 'S'
-            msg[i++] = 0x54; // CMD2, 'T'
-            msg[i++] = 0x3F; // CTR,  '?'
-
-            msg[i++] = makeChecksum(msg, i);
-            msg[i++] = ETX;
-
-            msg[i++] = 0xA9;    // Playload1
-            msg[i++] = 0x03;    // Playload2
-            msg[i++] = 0x00;    // Playload3
-
-            return msg;
-        }
-
-        private static byte makeChecksum(byte[] msg, int nSize)
-        {
-            UInt32 sum = 0;
-            for (int i = 1; i < nSize; i++) sum += msg[i];
-            return (byte)(sum & 0xFF);
-        }
-
         private void buttonCall_Click(object sender, EventArgs e)
         {
             if (!checkComport())
@@ -955,7 +836,7 @@ namespace VHFControl
             int targetChannel = int.Parse(focusedItem.Text);
 
             // 현재 채널 가져오기
-            var currentChannel = await WaitForChannelResponseAsync(makeMsgCur(0x30, 0x31), 1000).ConfigureAwait(false);
+            var currentChannel = await WaitForChannelResponseAsync(controller.makeMsgCur(0x30, 0x31), 1000).ConfigureAwait(false);
             if (!currentChannel.HasValue)
             {
                 MessageBox.Show("현재 채널 응답을 받지 못했습니다.");
@@ -972,7 +853,7 @@ namespace VHFControl
 
             // 채널 이동 메시지 전송
             byte id1, id2; getID(out id1, out id2);
-            var moveMessage = makeMsgCh(id1, id2, direction, step);
+            var moveMessage = controller.makeMsgCh(id1, id2, direction, step);
             sendMessage(moveMessage);
 
             SafeInvoke(() => MessageBox.Show($"채널 {currentChannel.Value}에서 {focusedItem.Text}로 이동했습니다."));
@@ -1222,7 +1103,7 @@ namespace VHFControl
                     if (checkComport())
                     {
                         byte id1, id2; getID(out id1, out id2);
-                        var cur = await WaitForChannelResponseAsync(makeMsgCur(id1, id2), 1000);
+                        var cur = await WaitForChannelResponseAsync(controller.makeMsgCur(id1, id2), 1000);
                         if (!cur.HasValue)
                         {
                             try { this.Invoke((MethodInvoker)(() => textBoxStatus.Text = "현재 채널 응답을 받지 못했습니다.")); } catch { }
@@ -1270,7 +1151,7 @@ namespace VHFControl
                           {
                             bool flowControl = CalcStepChannel(int.Parse(targetChannel), prevChannel, out step, out dir);
                             byte id1, id2; getID(out id1, out id2);
-                            var chMsg = makeMsgCh(id1, id2, dir, step);
+                            var chMsg = controller.makeMsgCh(id1, id2, dir, step);
                             // log and status before sending
                             SafeInvoke(() => textBoxStatus.Text = $"채널 변경 전송: {prevChannel} -> {snapshot[targetIndex]} (step {step}, dir {(char)dir})");
                             LogMessage("SEQ", $"채널 변경 전송: {prevChannel} -> {snapshot[targetIndex]} (step {step}, dir {(char)dir})");
@@ -1302,7 +1183,7 @@ namespace VHFControl
                         SafeInvoke(() => textBoxStatus.Text = $"채널 복원 전송: {parsedTargetChannel} -> {prevChannel} (step {step}, dir {(char)dirBack})");
                         LogMessage("SEQ", $"채널 복원 전송: {parsedTargetChannel} -> {prevChannel} (step {step}, dir {(char)dirBack})");
                         byte id1, id2; getID(out id1, out id2);
-                        var restoreMsg = makeMsgCh(id1, id2, dirBack, step);
+                        var restoreMsg = controller.makeMsgCh(id1, id2, dirBack, step);
                         sendMessage(restoreMsg);
                         SafeInvoke(() => textBoxStatus.Text = "채널 복원 명령 송신됨");
                         LogMessage("SEQ", "채널 복원 명령 송신됨");
