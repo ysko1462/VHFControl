@@ -87,6 +87,12 @@ Call Resp(VHF ->)
 .    0    1    F    F    C    N    0    1    .    .
 0x02 0x30 0x31 0x46 0x46 0x43 0x4E 0x30 0x31 0xDF 0x03 (제주청 / REMT: N01)
 
+Cancel(VHF ->) [Remote Status에서 CLR 버튼은 눌러, VHF로컬조정으로 원복된 상태임/리모트 명령 안먹음][POWER ON과 같음]
+STX	ID1  ID2  CMD1 CMD2 PAR1 PAR2 DAT1 DAT2 CSUM ETX
+.	F	 0    F    F    C    N    0    0    .    .
+02  46   30   46   46   43   4E   30   30   F3   03
+
+
 CH.+(<- REM)
 STX  CMD1 CMD2 ID1  ID2  CMD1 CMD2 CTR  PARM CH1  CH2  CH3  CSUM ETX  PLD1 PLD2 PLD3
 .    F    F    0    1    M    C    +    N    0    0    1    .    .    .    .    .

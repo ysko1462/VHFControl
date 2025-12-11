@@ -99,8 +99,14 @@ namespace VHFControl
             InitializeComponent();
 
             vhfSerial = new VHFSerial();
-            controller = new VHFControl(vhfSerial, (dir, hex) => AppendToTextBox(dir, hex), ch => SafeInvoke(() => textBoxStatus.Text = $"현재 채널: {ch}"));
+            controller = new VHFControl(
+                vhfSerial,
+                (dir, hex) => AppendToTextBox(dir, hex),
+                ch => SafeInvoke(() => textBoxStatus.Text = $"현재 채널: {ch}"),
+                status => SafeInvoke(() => textBoxStatus.Text = status)
+            );
             vhfSerial.Port.DataReceived += SerialPort_DataReceived;
+            vhfSerial.setPTTOnOff(true); // PTT 비활성화(수신 모드)
 
             LoadLogSettings(); // 설정 파일 읽기
 

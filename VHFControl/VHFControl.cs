@@ -14,12 +14,36 @@ namespace VHFControl
 
         private readonly Action<string, string> logAndAppend; // (direction, message in hex)
         private readonly Action<int> onChannelUpdate; // notify parsed current channel
+        private readonly Action<string> onStatusUpdate; // notify status text updates
 
         public VHFControl(VHFSerial serial, Action<string, string> onLogAppend, Action<int> onChannelUpdate)
         {
             vhfSerial = serial ?? throw new ArgumentNullException(nameof(serial));
             logAndAppend = onLogAppend;
             this.onChannelUpdate = onChannelUpdate;
+        }
+
+        public VHFControl(VHFSerial serial, Action<string, string> onLogAppend, Action<int> onChannelUpdate, Action<string> onStatusUpdate)
+        {
+            vhfSerial = serial ?? throw new ArgumentNullException(nameof(serial));
+            logAndAppend = onLogAppend;
+            this.onChannelUpdate = onChannelUpdate;
+            this.onStatusUpdate = onStatusUpdate;
+        }
+
+        // Parse control mode notification (11-byte frame) and update status
+        // Layout (11 bytes): STX, ID1, ID2, 'F', 'F', 'C', 'N', DAT1, DAT2, CSUM, ETX
+        // DAT1/DAT2 = '0','0' => Local control mode; '0','1' => Remote control mode
+        private void RecvMsgLocalControl(byte[] buf, int offset)
+        {
+            // Validate specific fields
+            if (buf[offset + 3] == 0x46 && buf[offset + 4] == 0x46 && // 'F','F'
+                buf[offset + 5] == 0x43 && buf[offset + 6] == 0x4E && // 'C','N'
+                (buf[offset + 7] == 0x30 && (buf[offset + 8] == 0x30 || buf[offset + 8] == 0x31)))    // '0','0' or '0','1'
+            {
+                string status = (buf[offset + 8] == 0x31) ? "원격 제어 모드" : "로컬 제어 모드";
+                try { onStatusUpdate?.Invoke(status); } catch { }
+            }
         }
 
         // Step.1. 상대 단말기에 본 장비가 켜졌음을 알리는 메세지 생성
@@ -165,13 +189,56 @@ namespace VHFControl
             return result;
         }
 
-        // Validate a message frame based on STX/ETX and checksum.
-        // Layout (13 bytes): STX, ID1, ID2, F, F, M, C, N, CH1, CH2, CH3, CSUM, ETX
-        private bool CheckMsg(byte[] buf, int offset, int length)
+        // Validate a message frame (variable length) based on STX/ETX/CMD/PAR and checksum.
+        // Supported layouts:
+        //  - 13 bytes: STX, ID1, ID2, 'F', 'F', 'M', 'C', 'N', CH1, CH2, CH3, CSUM, ETX
+        //  - 13 bytes: STX, ID1, ID2, 'S', 'T', '?', CH1, CH2, CH3, CSUM, ETX  (note: in our TX it was packed with two 'F's; device may respond differently)
+        //  - 11 bytes: STX, ID1, ID2, 'F', 'F', 'C', 'N', '0', '0', CSUM, ETX
+        private bool CheckMsg(byte[] buf, int offset, out int length)
         {
-            if (buf == null || length < 13) return false;
+            length = 0;
+            if (buf == null || offset < 0 || offset >= buf.Length) return false;
             int i = offset;
             if (buf[i] != STX) return false;
+            if (i + 4 >= buf.Length) return false; // need at least header
+
+            // Peek fields to decide expected length
+            byte cmd1 = buf[i + 3];
+            byte cmd2 = buf[i + 4];
+
+            // Try 13-byte patterns
+            if (i + 12 < buf.Length)
+            {
+                // Pattern A: F F M C N [0-9]{3} CSUM ETX
+                byte p5 = buf[i + 5];
+                byte p6 = buf[i + 6];
+                byte p7 = buf[i + 7];
+                if (cmd1 == 0x46 && cmd2 == 0x46 && p5 == 0x4D && p6 == 0x43 && p7 == 0x4E && buf[i + 12] == ETX)
+                {
+                    length = 13;
+                }
+                // Pattern B: S T ? [0-9]{3} CSUM ETX (current query response)
+                else if (cmd1 == 0x53 && cmd2 == 0x54 && buf[i + 12] == ETX)
+                {
+                    length = 13;
+                }
+            }
+
+            // Try 11-byte local control pattern: F F C N 0 [0-1]{1} CSUM ETX
+            if (length == 0 && i + 10 < buf.Length)
+            {
+                byte par1 = buf[i + 5];
+                byte par2 = buf[i + 6];
+                byte dat1 = buf[i + 7];
+                if (cmd1 == 0x46 && cmd2 == 0x46 && par1 == 0x43 && par2 == 0x4E && dat1 == 0x30 && buf[i + 10] == ETX)
+                {
+                    length = 11;
+                }
+            }
+
+            if (length == 0) return false;
+
+            // Validate ETX position again for safety
             if (buf[i + length - 1] != ETX) return false;
 
             // checksum over bytes 1..(length-2) relative to frame start
@@ -242,8 +309,8 @@ namespace VHFControl
                 for (int i = 0; i + 12 < buffer.Length; i++)
                 {
                     // quick pre-check STX/ETX positions for a 13-byte frame
-                    if (buffer[i] != STX || buffer[i + 12] != ETX) continue;
-                    if (!CheckMsg(buffer, i, 13)) continue;
+                    int frameLen;
+                    if (!CheckMsg(buffer, i, out frameLen)) continue;
 
                     // ID1, ID2 are at i+1, i+2 (not used here but reserved)
                     byte cmdF1 = buffer[i + 3]; // expected 'F'
@@ -264,6 +331,22 @@ namespace VHFControl
                         RecvMsgCur(buffer, i);
                     }
                     // else: other message types can be handled similarly by adding handlers
+                }
+                // Scan for 11-byte local control notification frames
+                for (int i = 0; i + 10 < buffer.Length; i++)
+                {
+                    int frameLen;
+                    if (!CheckMsg(buffer, i, out frameLen)) continue;
+                    if (frameLen != 11) continue;
+                    byte cmd1 = buffer[i + 3];
+                    byte cmd2 = buffer[i + 4];
+                    byte par1 = buffer[i + 5];
+                    byte par2 = buffer[i + 6];
+                    byte dat1 = buffer[i + 7];
+                    if (cmd1 == 0x46 && cmd2 == 0x46 && par1 == 0x43 && par2 == 0x4E && dat1 == 0x30)
+                    {
+                        RecvMsgLocalControl(buffer, i);
+                    }
                 }
             }
             catch { }
