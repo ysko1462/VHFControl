@@ -13,11 +13,13 @@ namespace VHFControl
         public const byte FILL = 0x46; // 'F'
 
         private readonly Action<string, string> logAndAppend; // (direction, message in hex)
+        private readonly Action<int> onChannelUpdate; // notify parsed current channel
 
-        public VHFControl(VHFSerial serial, Action<string, string> onLogAppend)
+        public VHFControl(VHFSerial serial, Action<string, string> onLogAppend, Action<int> onChannelUpdate)
         {
             vhfSerial = serial ?? throw new ArgumentNullException(nameof(serial));
             logAndAppend = onLogAppend;
+            this.onChannelUpdate = onChannelUpdate;
         }
 
         // Step.1. 상대 단말기에 본 장비가 켜졌음을 알리는 메세지 생성
@@ -163,6 +165,42 @@ namespace VHFControl
             return result;
         }
 
+        // Validate a message frame based on STX/ETX and checksum.
+        // Layout (13 bytes): STX, ID1, ID2, F, F, M, C, N, CH1, CH2, CH3, CSUM, ETX
+        private bool CheckMsg(byte[] buf, int offset, int length)
+        {
+            if (buf == null || length < 13) return false;
+            int i = offset;
+            if (buf[i] != STX) return false;
+            if (buf[i + length - 1] != ETX) return false;
+
+            // checksum over bytes 1..(length-2) relative to frame start
+            uint sum = 0;
+            for (int k = i + 1; k < i + length - 2; k++) sum += buf[k];
+            byte calc = (byte)(sum & 0xFF);
+            byte received = buf[i + length - 2];
+            return calc == received;
+        }
+
+        // 현재 채널으로부터 13바이트 프레임을 파싱하고 알림.
+        // Parse current channel from a validated 13-byte frame and notify.
+        private void RecvMsgCur(byte[] buf, int offset)
+        {
+            // CH1 at offset+8, CH2 at offset+9, CH3 at offset+10
+            byte ch1 = buf[offset + 8];
+            byte ch2 = buf[offset + 9];
+            byte ch3 = buf[offset + 10];
+            if (ch1 >= 0x30 && ch1 <= 0x39 && ch2 >= 0x30 && ch2 <= 0x39 && ch3 >= 0x30 && ch3 <= 0x39)
+            {
+                int ch = (ch1 - 0x30) * 100 + (ch2 - 0x30) * 10 + (ch3 - 0x30);
+                try { onChannelUpdate?.Invoke(ch); } catch { }
+                if (channelResponseTcs != null && !channelResponseTcs.Task.IsCompleted)
+                {
+                    try { channelResponseTcs.TrySetResult(ch); } catch { }
+                }
+            }
+        }
+
         public void OnDataReceived(byte[] buffer)
         {
             // parse channel response in raw buffer
@@ -170,6 +208,7 @@ namespace VHFControl
             {
                 try
                 {
+                    // keep legacy quick parse as fallback if no framed message
                     for (int idx = 0; idx < buffer.Length; idx++)
                     {
                         if (buffer[idx] == 0x4E) // 'N'
@@ -186,19 +225,48 @@ namespace VHFControl
                                 }
                                 else break;
                             }
-                            if (sb.Length >= 1)
+                            if (sb.Length >= 1 && int.TryParse(sb.ToString(), out int ch))
                             {
-                                if (int.TryParse(sb.ToString(), out int ch))
-                                {
-                                    channelResponseTcs.TrySetResult(ch);
-                                    break;
-                                }
+                                channelResponseTcs.TrySetResult(ch);
+                                break;
                             }
                         }
                     }
                 }
                 catch { }
             }
+
+            // Sequential frame parsing and branching
+            try
+            {
+                for (int i = 0; i + 12 < buffer.Length; i++)
+                {
+                    // quick pre-check STX/ETX positions for a 13-byte frame
+                    if (buffer[i] != STX || buffer[i + 12] != ETX) continue;
+                    if (!CheckMsg(buffer, i, 13)) continue;
+
+                    // ID1, ID2 are at i+1, i+2 (not used here but reserved)
+                    byte cmdF1 = buffer[i + 3]; // expected 'F'
+                    byte cmdF2 = buffer[i + 4]; // expected 'F'
+                    byte cmd1 = buffer[i + 5];  // 'M' or 'S'
+                    byte cmd2 = buffer[i + 6];  // 'C' or 'T'
+                    byte parm = buffer[i + 7];  // 'N' or '?'
+
+                    // Branch: current-channel frame ('S','T','?') or change-channel ack ('F','F','M','C','N')
+                    if (cmd1 == 0x53 && cmd2 == 0x54) // 'S','T'
+                    {
+                        // current query response: parm should be '?', but channel digits still at same positions
+                        RecvMsgCur(buffer, i);
+                    }
+                    else if (cmdF1 == 0x46 && cmdF2 == 0x46 && cmd1 == 0x4D && cmd2 == 0x43 && parm == 0x4E)
+                    {
+                        // change channel notification/ack
+                        RecvMsgCur(buffer, i);
+                    }
+                    // else: other message types can be handled similarly by adding handlers
+                }
+            }
+            catch { }
         }
 
 

@@ -99,7 +99,7 @@ namespace VHFControl
             InitializeComponent();
 
             vhfSerial = new VHFSerial();
-            controller = new VHFControl(vhfSerial, (dir, hex) => AppendToTextBox(dir, hex));
+            controller = new VHFControl(vhfSerial, (dir, hex) => AppendToTextBox(dir, hex), ch => SafeInvoke(() => textBoxStatus.Text = $"현재 채널: {ch}"));
             vhfSerial.Port.DataReceived += SerialPort_DataReceived;
 
             LoadLogSettings(); // 설정 파일 읽기
@@ -311,16 +311,6 @@ namespace VHFControl
             }
 
             File.AppendAllText(logFilePath, new string('-', 60) + Environment.NewLine);
-        }
-
-        // 입력 데이터 텍스트박스에서 엔터키로 전송
-        private void textBoxInput_KeyDown(object sender, KeyEventArgs e)
-        {
-            if (e.KeyCode == Keys.Enter)
-            {
-                buttonWrite.PerformClick();
-                e.SuppressKeyPress = true; // 엔터 입력이 텍스트박스에 줄바꿈으로 들어가지 않게
-            }
         }
 
         private void RefreshPortList()
@@ -856,7 +846,7 @@ namespace VHFControl
             var moveMessage = controller.makeMsgCh(id1, id2, direction, step);
             sendMessage(moveMessage);
 
-            SafeInvoke(() => MessageBox.Show($"채널 {currentChannel.Value}에서 {focusedItem.Text}로 이동했습니다."));
+            LogMessage("SEQ", $"채널 {currentChannel.Value}에서 {focusedItem.Text}로 이동했습니다."));
         }
 
         private bool CalcStepChannel(int? targetChannel, int? currentChannel, out byte step, out byte direction)
@@ -895,24 +885,6 @@ namespace VHFControl
             step = (byte)Math.Abs(stepDifference);
             direction = (byte)(stepDifference > 0 ? '+' : '-' );
             return true;
-        }
-
-        private void InitializeFormAndControls()
-        {
-            // ... 기존 코드 ...
-
-            // 채널 검색 결과 ListView
-            listView_vhfCh = new ListView
-            {
-                Location = new Point(20, 600),
-                Size = new Size(400, 200),
-                View = View.Details,
-                CheckBoxes = true // 체크박스 활성화
-            };
-            listView_vhfCh.Columns.Add("채널 번호", 100, HorizontalAlignment.Left);
-            this.Controls.Add(listView_vhfCh);
-
-            // ... 기존 코드 ...
         }
 
         private async void button_search_Click(object sender, EventArgs e)
@@ -981,20 +953,6 @@ namespace VHFControl
             }
             SaveChannelList(); // 채널 리스트 저장
             SafeInvoke(() => textBoxStatus.Text = $"채널 검색 완료. {discovered.Count} 채널 발견");
-        }
-
-        private byte[] ParseHexInput(string input)
-        {
-            string[] parts = input.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-            byte[] bytes = new byte[parts.Length];
-            for (int i = 0; i < parts.Length; i++)
-            {
-                string part = parts[i];
-                if (part.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
-                    part = part.Substring(2);
-                bytes[i] = Convert.ToByte(part, 16);
-            }
-            return bytes;
         }
 
         private void button_addRemoteIP_Click(object sender, EventArgs e)
