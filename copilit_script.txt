@@ -212,3 +212,12 @@ WaitForChannelResponseAsync : 원하는 메시지를 전송하고, 일정시간 
 
 Form1의 makeMsg*와 WaitForChannelResponseAsync 호출을 controller 메서드로 교체해서 일관성을 유지하게 리팩토링 해줘
 
+VHFSerial로 VHF 원격 단말기에 채널 변경 메세지를 보내는 등으로 원격 단말기의 채널 등의 상태가 바뀌었을 때, 그 응답 메세지를 분석하여 채널 변경 등을 파싱해서 표시해줘.
+채널 변경이 발생되면 다음 바이트 스트림 메세지를 받을꺼야.
+"STX, ID1, ID2, CMD1, CMD2, CMD1, CMD2, PARM, CH1, CH2, CH3, CSUM, ETX"
+STX=0x02, CMD1='F', CMD2='F, CMD1='M', CMD2='C', PARM='N', CH1, CH2, CH3, ETX=0x03
+이 메세지가 맞는지 파싱해서 검증하고, 이중 CH1, 2, 3의 ASCII 값을 붙이면 3자리의 채널값이 되. 이를 현재 채널로 textBoxStatus에 표시하면되
+
+메세지가 여러종류이니 수신된 값을 앞부터 순차적으로 분석하면서 분기해서 특정 메세지의 경우, 특정 함수에서 파싱, 분석할 수 있게 해줘, 
+가장 우선, STX, ETX, CSUM을 확인하는 CheckMsg 루틴 함수에서 구현하고,
+이를 통과한 스트림은, 현재 채널을 확인하는 루틴인 함수명 RecvMsgCur에서 구현해서 분석하게 해줘. 그리고 이 스트림은 각 필드가 byte 단위야. ID1, ID2는 각각 STX에 이어 두번째, 세번째 바이트야. 현재 코드의 buffer 배열 인덱스가 잘못 계산되어 말해주고있어.
