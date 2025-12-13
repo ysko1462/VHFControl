@@ -72,6 +72,7 @@
             this.label6 = new System.Windows.Forms.Label();
             this.buttonGPIO = new System.Windows.Forms.Button();
             this.buttonBroadcast = new System.Windows.Forms.Button();
+            this.buttonLocal = new System.Windows.Forms.Button();
             this.SuspendLayout();
             // 
             // textBoxReceived
@@ -495,11 +496,22 @@
             this.buttonBroadcast.Text = "방송";
             this.buttonBroadcast.Click += new System.EventHandler(this.buttonBroadcast_Click);
             // 
+            // buttonLocal
+            // 
+            this.buttonLocal.Location = new System.Drawing.Point(357, 428);
+            this.buttonLocal.Margin = new System.Windows.Forms.Padding(3, 2, 3, 2);
+            this.buttonLocal.Name = "buttonLocal";
+            this.buttonLocal.Size = new System.Drawing.Size(78, 24);
+            this.buttonLocal.TabIndex = 41;
+            this.buttonLocal.Text = "리모트 종료";
+            this.buttonLocal.Click += new System.EventHandler(this.buttonLocal_Click);
+            // 
             // Form1
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(7F, 12F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.ClientSize = new System.Drawing.Size(1050, 640);
+            this.Controls.Add(this.buttonLocal);
             this.Controls.Add(this.buttonBroadcast);
             this.Controls.Add(this.buttonGPIO);
             this.Controls.Add(this.label6);
@@ -547,6 +559,7 @@
             this.Margin = new System.Windows.Forms.Padding(3, 2, 3, 2);
             this.Name = "Form1";
             this.Text = "Serial HEX 통신";
+            this.FormClosing += new System.Windows.Forms.FormClosingEventHandler(this.Form1_FormClosing);
             this.Load += new System.EventHandler(this.Form1_Load);
             this.ResumeLayout(false);
             this.PerformLayout();
@@ -577,6 +590,7 @@
         private System.Windows.Forms.Label label6;
         private System.Windows.Forms.Button buttonGPIO;
         private System.Windows.Forms.Button buttonBroadcast;
+        private System.Windows.Forms.Button buttonLocal;
 
         #endregion
 

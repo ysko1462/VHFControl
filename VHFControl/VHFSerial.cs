@@ -11,6 +11,13 @@ namespace VHFControl
             serialPort = new SerialPort();
         }
 
+        ~VHFSerial()
+        {
+            if (serialPort.IsOpen)
+                serialPort.Close();
+            serialPort.Dispose();
+        }
+
         public SerialPort Port => serialPort;
 
         // strPortName : COM1, COM2, ...
@@ -38,13 +45,30 @@ namespace VHFControl
         public void Open()
         {
             if (!serialPort.IsOpen)
+            {
+                serialPort.DtrEnable = true; // DTR High(Rx)로 설정
+                serialPort.RtsEnable = false; // RTS Low로 설정
+
                 serialPort.Open();
+
+                serialPort.DtrEnable = true; // DTR High(Rx)로 설정
+                serialPort.RtsEnable = false; // RTS Low로 설정
+
+                System.Threading.Thread.Sleep(100); // 포트 안정화 대기
+            }
         }
 
         public void Close()
         {
             if (serialPort.IsOpen)
+            {
+                serialPort.DtrEnable = true; // DTR High(Rx)로 설정
+                serialPort.RtsEnable = false; // RTS Low로 설정
+
+                System.Threading.Thread.Sleep(100); // 포트 안정화 대기
+
                 serialPort.Close();
+            }
         }
 
         public bool IsOpen => serialPort.IsOpen;

@@ -709,7 +709,6 @@ namespace VHFControl
 
             byte[] msg = controller.makeMsgCall(id1, id2);
             sendMessage(msg);
-
         }
 
         private void buttonCh_Click(object sender, EventArgs e)
@@ -1267,6 +1266,23 @@ namespace VHFControl
         private void buttonBroadcast_Click(object sender, EventArgs e)
         {
 
+        }
+
+        private void Form1_FormClosing(object sender, FormClosingEventArgs e)
+        {
+            vhfSerial.setPTTOnOff(true); // PTT 비활성화(수신 모드)
+        }
+
+        private void buttonLocal_Click(object sender, EventArgs e)
+        {
+            if (!checkComport())
+                return;
+
+            byte id1, id2;
+            getID(out id1, out id2);
+
+            byte[] msg = controller.makeMsgLocal(id1, id2);
+            sendMessage(msg);
         }
     }
 }
