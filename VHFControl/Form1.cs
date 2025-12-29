@@ -32,7 +32,6 @@ namespace VHFControl
         private Label labelPort;
         private Label labelBaud;
         private TextBox textBoxStatus; // 상태 표시용 텍스트박스 추가
-        private CheckBox checkBoxHexSend; // HEX 배열 송신용 체크박스 추가
         private TextBox textBoxID1;
         private TextBox textBoxID2;
         private Label labelID1;
@@ -711,18 +710,6 @@ namespace VHFControl
             sendMessage(msg);
         }
 
-        private void buttonCh_Click(object sender, EventArgs e)
-        {
-            if (!checkComport())
-                return;
-
-            byte id1, id2;
-            getID(out id1, out id2);
-
-            byte[] msg = controller.makeMsgCh(id1, id2, (byte)'+', 1);
-            sendMessage(msg);
-
-        }
 
         private void LoadChannelList()
         {
@@ -787,6 +774,9 @@ namespace VHFControl
         private void Form1_Load(object sender, EventArgs e)
         {
             comboBoxBaud.SelectedIndex = 0;
+            dateTimePickerSchedule.Value = DateTime.Now;
+            checkBoxScheduleEnable.Checked = true;
+
             LoadChannelList(); // 채널 리스트 로드
         }
 
@@ -1283,6 +1273,46 @@ namespace VHFControl
 
             byte[] msg = controller.makeMsgLocal(id1, id2);
             sendMessage(msg);
+        }
+
+        private void buttonChUp_Click(object sender, EventArgs e)
+        {
+            if (!checkComport())
+                return;
+
+            byte id1, id2;
+            getID(out id1, out id2);
+
+            byte[] msg = controller.makeMsgCh(id1, id2, (byte)'+', 1);
+            sendMessage(msg);
+        }
+
+        private void buttonChDown_Click(object sender, EventArgs e)
+        {
+            if (!checkComport())
+                return;
+
+            byte id1, id2;
+            getID(out id1, out id2);
+
+            byte[] msg = controller.makeMsgCh(id1, id2, (byte)'-', 1);
+            sendMessage(msg);
+        }
+
+        private void checkBoxScheduleEnable_CheckedChanged(object sender, EventArgs e)
+        {
+            try
+            {
+                if (checkBoxScheduleEnable == null || dateTimePickerSchedule == null)
+                    return;
+
+                bool enabled = checkBoxScheduleEnable.Checked;
+                dateTimePickerSchedule.Enabled = enabled;
+            }
+            catch
+            {
+                // ignore
+            }
         }
     }
 }
