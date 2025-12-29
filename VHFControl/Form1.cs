@@ -478,62 +478,51 @@ namespace VHFControl
                 }
 
                 string payloadToSend;
+                string b64_1 = Convert.ToBase64String(Encoding.UTF8.GetBytes(koreanText));
+                string b64_2 = Convert.ToBase64String(Encoding.UTF8.GetBytes(koreanText2 ?? string.Empty));
+                string seqBody = $"{b64_1}|{b64_2}";
+                string targetChannel = string.Empty;
+
                 // If change-channel sequence checkbox is checked, send SEQ payload with base64 messages and target channel
                 if (checkBoxChangeCh != null && checkBoxChangeCh.Checked && listView_vhfCh.FocusedItem != null)
                 {
-                    string targetChannel = listView_vhfCh.FocusedItem.Text;
-                    string b64_1 = Convert.ToBase64String(Encoding.UTF8.GetBytes(koreanText));
-                    string b64_2 = Convert.ToBase64String(Encoding.UTF8.GetBytes(koreanText2 ?? string.Empty));
-                    string seqBody = $"SEQ|{targetChannel}|{b64_1}|{b64_2}";
+                    targetChannel = listView_vhfCh.FocusedItem.Text;
+                    seqBody = "SEQ|" + targetChannel;
+                }
 
-                    if (checkBoxScheduleEnable != null && checkBoxScheduleEnable.Checked && dateTimePickerSchedule != null)
-                    {
-                        DateTime scheduledLocal = dateTimePickerSchedule.Value;
-                        DateTimeOffset dto = new DateTimeOffset(scheduledLocal.ToUniversalTime());
-                        long unixMs = dto.ToUnixTimeMilliseconds();
-                        payloadToSend = unixMs + "|" + seqBody;
-                        AppendToTextBox("송신", $"(예약 SEQ: {scheduledLocal:yyyy-MM-dd HH:mm:ss}) {seqBody}");
-                    }
-                    else
-                    {
-                        payloadToSend = seqBody;
-                        AppendToTextBox("송신", seqBody);
-                    }
-
-                    // Execute sequence locally as well (do not block UI)
-                    try
-                    {
-                        string localMsg1 = string.Empty;
-                        string localMsg2 = string.Empty;
-                        try { localMsg1 = Encoding.UTF8.GetString(Convert.FromBase64String(b64_1)); } catch { localMsg1 = string.Empty; }
-                        try { localMsg2 = Encoding.UTF8.GetString(Convert.FromBase64String(b64_2)); } catch { localMsg2 = string.Empty; }
-
-                        DateTimeOffset? scheduledUtc = null;
-                        if (checkBoxScheduleEnable != null && checkBoxScheduleEnable.Checked && dateTimePickerSchedule != null)
-                        {
-                            scheduledUtc = new DateTimeOffset(dateTimePickerSchedule.Value.ToUniversalTime());
-                        }
-
-                        Task.Run(() => ExecuteSeqAsync(targetChannel, localMsg1, localMsg2, scheduledUtc));
-                    }
-                    catch { }
+                if (checkBoxScheduleEnable != null && checkBoxScheduleEnable.Checked && dateTimePickerSchedule != null)
+                {
+                    DateTime scheduledLocal = dateTimePickerSchedule.Value;
+                    DateTimeOffset dto = new DateTimeOffset(scheduledLocal.ToUniversalTime());
+                    long unixMs = dto.ToUnixTimeMilliseconds();
+                    payloadToSend = unixMs + "|" + seqBody;
+                    AppendToTextBox("송신", $"(예약 SEQ: {scheduledLocal:yyyy-MM-dd HH:mm:ss}) {seqBody}");
                 }
                 else
                 {
+                    payloadToSend = seqBody;
+                    AppendToTextBox("송신", seqBody);
+                }
+
+                // Execute sequence locally as well (do not block UI)
+                try
+                {
+                    string localMsg1 = string.Empty;
+                    string localMsg2 = string.Empty;
+                    try { localMsg1 = Encoding.UTF8.GetString(Convert.FromBase64String(b64_1)); } catch { localMsg1 = string.Empty; }
+                    try { localMsg2 = Encoding.UTF8.GetString(Convert.FromBase64String(b64_2)); } catch { localMsg2 = string.Empty; }
+
+                    DateTimeOffset? scheduledUtc = null;
                     if (checkBoxScheduleEnable != null && checkBoxScheduleEnable.Checked && dateTimePickerSchedule != null)
                     {
-                        DateTime scheduledLocal = dateTimePickerSchedule.Value;
-                        DateTimeOffset dto = new DateTimeOffset(scheduledLocal.ToUniversalTime());
-                        long unixMs = dto.ToUnixTimeMilliseconds();
-                        payloadToSend = unixMs + "|" + koreanText;
-                        AppendToTextBox("송신", $"(예약: {scheduledLocal:yyyy-MM-dd HH:mm:ss}) {koreanText}");
+                        scheduledUtc = new DateTimeOffset(dateTimePickerSchedule.Value.ToUniversalTime());
                     }
-                    else
-                    {
-                        payloadToSend = koreanText;
-                        AppendToTextBox("송신", koreanText);
-                    }
+
+                    Task.Run(() => ExecuteSeqAsync(targetChannel, localMsg1, localMsg2, scheduledUtc));
                 }
+                catch { }
+
+
 
                 var results = await udpTrans.SendDataWithAckAsync(payloadToSend);
 
@@ -1061,7 +1050,7 @@ namespace VHFControl
                         {
                             try { this.Invoke((MethodInvoker)(() => textBoxStatus.Text = "현재 채널 응답을 받지 못했습니다.")); } catch { }
                             LogMessage("SEQ", "현재 채널 응답을 받지 못함");
-                            return;
+                            //return;
                         }
                         if (cur.HasValue) prevChannel = cur.Value;
                     }
