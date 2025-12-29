@@ -614,7 +614,72 @@ namespace VHFControl
 
         private void button_search_Click(object sender, EventArgs e)
         {
-            // existing implementation located elsewhere in partial; keep empty for safety
+            Task.Run(async () =>
+            {
+                try
+                {
+                    if (!checkComport())
+                        return;
+
+                    SafeInvoke(() => listView_vhfCh.Items.Clear());
+
+                    byte id1 = 0x30;
+                    byte id2 = 0x31;
+                    byte dir = (byte)'+';
+                    byte step = 1;
+
+                    var startCh = await controller.WaitForChannelResponseAsync(controller.makeMsgCur(id1, id2), 1000).ConfigureAwait(false);
+                    if (!startCh.HasValue)
+                    {
+                        SafeInvoke(() => MessageBox.Show("현재 채널 응답을 받지 못했습니다."));
+                        return;
+                    }
+
+                    var discovered = new List<int>();
+                    discovered.Add(startCh.Value);
+                    SafeInvoke(() => listView_vhfCh.Items.Add(new ListViewItem(startCh.Value.ToString()) { Checked = false }));
+
+                    int consecutiveMisses = 0;
+                    const int maxMisses = 5;
+                    const int maxSteps = 300;
+
+                    for (int i = 0; i < maxSteps; i++)
+                    {
+                        var ch = await controller.WaitForChannelResponseAsync(controller.makeMsgCh(id1, id2, dir, step), 800).ConfigureAwait(false);
+                        if (!ch.HasValue)
+                        {
+                            consecutiveMisses++;
+                            if (consecutiveMisses >= maxMisses)
+                                break;
+                            continue;
+                        }
+
+                        consecutiveMisses = 0;
+
+                        if (!discovered.Contains(ch.Value))
+                        {
+                            discovered.Add(ch.Value);
+                            SafeInvoke(() => listView_vhfCh.Items.Add(new ListViewItem(ch.Value.ToString()) { Checked = false }));
+                        }
+                        else
+                        {
+                            if (ch.Value == startCh.Value)
+                                break;
+                        }
+                    }
+
+                    lock (vhfChannelLock)
+                    {
+                        vhfChannelList = new List<int>(discovered);
+                    }
+
+                    SafeInvoke(() => textBoxStatus.Text = $"채널 검색 완료. {discovered.Count} 채널 발견");
+                }
+                catch
+                {
+                    // ignore
+                }
+            });
         }
 
         private void buttonChUp_Click(object sender, EventArgs e)
@@ -631,6 +696,52 @@ namespace VHFControl
             sendMessage(controller.makeMsgCh(id1, id2, (byte)'-', 1));
         }
 
+        private bool CalcStepChannel(int targetChannel, int currentChannel, out byte step, out byte direction)
+        {
+            step = 0;
+            direction = (byte)'+';
+
+            try
+            {
+                // Use vhfChannelList ordering when available
+                int targetIndex = -1;
+                int currentIndex = -1;
+                lock (vhfChannelLock)
+                {
+                    for (int i = 0; i < vhfChannelList.Count; i++)
+                    {
+                        int ch = vhfChannelList[i];
+                        if (targetIndex < 0 && ch == targetChannel) targetIndex = i;
+                        if (currentIndex < 0 && ch == currentChannel) currentIndex = i;
+                        if (targetIndex >= 0 && currentIndex >= 0) break;
+                    }
+                }
+
+                if (currentIndex < 0)
+                    return false;
+
+                if (targetIndex >= 0)
+                {
+                    int diff = targetIndex - currentIndex;
+                    step = (byte)Math.Abs(diff);
+                    direction = (byte)(diff >= 0 ? '+' : '-');
+                    return true;
+                }
+
+                // Fallback to numeric difference if target isn't in list
+                int numDiff = targetChannel - currentChannel;
+                step = (byte)Math.Abs(numDiff);
+                direction = (byte)(numDiff >= 0 ? '+' : '-');
+                return true;
+            }
+            catch
+            {
+                step = 0;
+                direction = 0;
+                return false;
+            }
+        }
+
         private void buttonCall_Click(object sender, EventArgs e)
         {
             if (!checkComport()) return;
@@ -640,7 +751,54 @@ namespace VHFControl
 
         private void buttonTest_Click(object sender, EventArgs e)
         {
-            // optional: keep empty if not used
+            Task.Run(async () =>
+            {
+                try
+                {
+                    if (!checkComport())
+                        return;
+
+                    ListViewItem focusedItem = null;
+                    SafeInvoke(() => focusedItem = listView_vhfCh.FocusedItem);
+                    if (focusedItem == null)
+                    {
+                        SafeInvoke(() => MessageBox.Show("이동할 채널을 선택하세요."));
+                        return;
+                    }
+
+                    // target channel number
+                    if (!int.TryParse(focusedItem.Text, out int targetChannel))
+                    {
+                        SafeInvoke(() => MessageBox.Show("선택된 채널 번호가 올바르지 않습니다."));
+                        return;
+                    }
+
+                    // current channel
+                    byte id1, id2; getID(out id1, out id2);
+                    var currentChannel = await controller.WaitForChannelResponseAsync(controller.makeMsgCur(id1, id2), 1000).ConfigureAwait(false);
+                    if (!currentChannel.HasValue)
+                    {
+                        SafeInvoke(() => MessageBox.Show("현재 채널 응답을 받지 못했습니다."));
+                        return;
+                    }
+
+                    byte step, direction;
+                    bool ok = CalcStepChannel(targetChannel, currentChannel.Value, out step, out direction);
+                    if (!ok)
+                    {
+                        SafeInvoke(() => MessageBox.Show("이동 채널을 계산하지 못합니다."));
+                        return;
+                    }
+
+                    var moveMessage = controller.makeMsgCh(id1, id2, direction, step);
+                    sendMessage(moveMessage);
+                    LogMessage("SEQ", $"채널 {currentChannel.Value}에서 {targetChannel}로 이동(step {step}, dir {(char)direction})");
+                }
+                catch
+                {
+                    // ignore
+                }
+            });
         }
 
         private void button_addRemoteIP_Click(object sender, EventArgs e)
@@ -725,7 +883,29 @@ namespace VHFControl
 
         private void buttonGPIO_Click(object sender, EventArgs e)
         {
-            // optional: keep empty if not used
+            if (vhfSerial == null || !vhfSerial.IsOpen)
+            {
+                MessageBox.Show("시리얼 포트가 열려있지 않습니다.", "오류", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            try
+            {
+                // Toggle RTS (Request to Send)
+                vhfSerial.Port.RtsEnable = !vhfSerial.Port.RtsEnable;
+                string rtsStatus = vhfSerial.Port.RtsEnable ? "High" : "Low";
+
+                // Toggle DTR (Data Terminal Ready)
+                vhfSerial.Port.DtrEnable = !vhfSerial.Port.DtrEnable;
+                string dtrStatus = vhfSerial.Port.DtrEnable ? "High" : "Low";
+
+                MessageBox.Show($"RTS: {rtsStatus}, DTR: {dtrStatus}", "GPIO 상태", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                try { textBoxStatus.Text = $"GPIO RTS:{rtsStatus} DTR:{dtrStatus}"; } catch { }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"GPIO 제어 중 오류 발생: {ex.Message}", "오류", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
 
         private void buttonBroadcast_Click(object sender, EventArgs e)
