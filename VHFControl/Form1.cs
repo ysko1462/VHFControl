@@ -45,6 +45,8 @@ namespace VHFControl
         private long maxFileSize;
         private bool rotateLogs;
 
+        private readonly object logLock = new object();
+
         private int messageCounter = 0; // 메시지 일련번호
 
         private TTSKorean ttsKorean;
@@ -253,7 +255,31 @@ namespace VHFControl
                 rotateLogs = true;
             }
 
-            File.AppendAllText(logFilePath, new string('-', 60) + Environment.NewLine);
+            try
+            {
+                lock (logLock)
+                {
+                    AppendLogLineUnsafe(new string('-', 60));
+                }
+            }
+            catch { }
+        }
+
+        private void AppendLogLineUnsafe(string line)
+        {
+            // call only under logLock
+            try
+            {
+                using (var fs = new FileStream(logFilePath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite))
+                using (var sw = new StreamWriter(fs, Encoding.UTF8))
+                {
+                    sw.WriteLine(line);
+                }
+            }
+            catch
+            {
+                // ignore logging failures
+            }
         }
 
         private void RefreshPortList()
@@ -314,13 +340,26 @@ namespace VHFControl
         {
             try
             {
-                if (rotateLogs && File.Exists(logFilePath) && new FileInfo(logFilePath).Length > maxFileSize)
+                lock (logLock)
                 {
-                    File.Move(logFilePath, logFilePath + ".bak");
-                }
+                    if (rotateLogs && File.Exists(logFilePath))
+                    {
+                        try
+                        {
+                            var fi = new FileInfo(logFilePath);
+                            if (fi.Exists && fi.Length > maxFileSize)
+                            {
+                                string bakPath = logFilePath + ".bak";
+                                try { if (File.Exists(bakPath)) File.Delete(bakPath); } catch { }
+                                File.Move(logFilePath, bakPath);
+                            }
+                        }
+                        catch { }
+                    }
 
-                string logEntry = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] [{prefix}] {message}";
-                File.AppendAllText(logFilePath, logEntry + Environment.NewLine);
+                    string logEntry = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] [{prefix}] {message}";
+                    AppendLogLineUnsafe(logEntry);
+                }
             }
             catch (Exception ex)
             {

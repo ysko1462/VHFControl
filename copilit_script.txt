@@ -248,3 +248,8 @@ VHF|1|<schedule>|<channel>|<msg1_b64>|<msg2_b64>
 •	<channel>: 채널변경없음이면 -, 있으면 채널번호 문자열
 •	<msg1_b64>: msg1 없으면 - (보통 msg1은 필수)
 •	<msg2_b64>: msg2 없으면 -
+
+
+serial_log.txt 로그 접근을 여러 곳에서 하는것 같아. 실행시 가끔 에러 메세지가 올라와
+
+
