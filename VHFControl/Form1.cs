@@ -369,6 +369,11 @@ namespace VHFControl
 
         private async void buttonWrite_Click(object sender, EventArgs e)
         {
+            VHFBroadcast();
+        }
+
+        private async void VHFBroadcast()
+        {
             string koreanText = textBoxInput.Text.Trim();
             string koreanText2 = string.Empty;
             if (textBoxInput2 != null)
@@ -434,6 +439,11 @@ namespace VHFControl
         }
 
         private void buttonPowerOn_Click(object sender, EventArgs e)
+        {
+            VHFPowerOn();
+        }
+
+        private void VHFPowerOn()
         {
             try
             {
@@ -744,6 +754,11 @@ namespace VHFControl
 
         private void buttonCall_Click(object sender, EventArgs e)
         {
+            VHFCall();
+        }
+
+        private void VHFCall()
+        {
             if (!checkComport()) return;
             byte id1, id2; getID(out id1, out id2);
             sendMessage(controller.makeMsgCall(id1, id2));
@@ -910,7 +925,11 @@ namespace VHFControl
 
         private void buttonBroadcast_Click(object sender, EventArgs e)
         {
-            // optional: keep empty if not used
+            VHFPowerOn();
+
+            VHFCall();
+
+            VHFBroadcast();
         }
     }
 }
