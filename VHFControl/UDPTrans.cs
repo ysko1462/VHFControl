@@ -110,6 +110,14 @@ namespace VHFControl
             }
         }
 
+        private volatile bool isListeningRequested;
+        private volatile int listeningPort;
+
+        public int ListeningPort
+        {
+            get { return listeningPort; }
+        }
+
         // Indicates whether listener is running (bound)
         public bool IsListening
         {
@@ -117,7 +125,7 @@ namespace VHFControl
             {
                 try
                 {
-                    return udpClient != null && udpClient.Client != null && udpClient.Client.IsBound;
+                    return isListeningRequested && udpClient != null && udpClient.Client != null && udpClient.Client.IsBound;
                 }
                 catch { return false; }
             }
@@ -140,7 +148,7 @@ namespace VHFControl
                         var fi = new FileInfo(currentLogFilePath);
                         if (fi.Exists && fi.Length > maxFileSize)
                         {
-                            currentLogFilePath = $"{logFileBase}_{DateTime.Now:yyyyMMdd_HHmmss}.log";
+                            currentLogFilePath = $"{logFileBase}_{DateTime.Now:yyyyMMdd_HHmms}.log";
                             File.AppendAllText(currentLogFilePath, new string('-', 60) + Environment.NewLine);
                         }
                     }
@@ -323,18 +331,20 @@ namespace VHFControl
             return results;
         }
 
-        public async Task StartListeningAsync(int localPort)
+        public async Task<bool> StartListeningAsync(int localPort)
         {
             try
             {
+                isListeningRequested = true;
+                listeningPort = localPort;
+
                 if (udpClient == null || udpClient.Client == null || !udpClient.Client.IsBound)
                 {
-                    // create and bind the single udpClient used for both send and receive
                     udpClient = new UdpClient(new IPEndPoint(IPAddress.Any, localPort));
                     LogUdp("INFO", $"Listener started on port {localPort}");
                 }
 
-                while (true)
+                while (isListeningRequested)
                 {
                     try
                     {
@@ -381,27 +391,51 @@ namespace VHFControl
                         LogUdp("INFO", "Listener stopped (disposed)");
                         break; // listener closed
                     }
+                    catch (SocketException)
+                    {
+                        if (!isListeningRequested)
+                            break;
+                        // ignore and continue listening
+                    }
                     catch (Exception ex)
                     {
                         LogUdp("ERROR", $"Listener exception: {ex.Message}");
-                        // ignore and continue listening
                     }
                 }
+
+                return IsListening;
             }
             catch (Exception ex)
             {
                 LogUdp("ERROR", $"Failed to start listening: {ex.Message}");
+                isListeningRequested = false;
+                return false;
+            }
+        }
+
+        public void StopListening()
+        {
+            try
+            {
+                isListeningRequested = false;
+                listeningPort = 0;
+
+                try { udpClient?.Close(); } catch { }
+                try { udpClient?.Dispose(); } catch { }
+                udpClient = null;
+
+                LogUdp("INFO", "Listener stop requested");
+            }
+            catch (Exception ex)
+            {
+                LogUdp("ERROR", $"StopListening error: {ex.Message}");
             }
         }
 
         public void Close()
         {
-            try
-            {
-                udpClient?.Close();
-                LogUdp("INFO", "UDPTrans closed");
-            }
-            catch (Exception ex) { LogUdp("ERROR", $"Close error: {ex.Message}"); }
+            StopListening();
+            LogUdp("INFO", "UDPTrans closed");
         }
     }
 }

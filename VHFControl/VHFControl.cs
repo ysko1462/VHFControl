@@ -11,6 +11,7 @@ namespace VHFControl
         public const byte STX = 0x02;
         public const byte ETX = 0x03;
         public const byte FILL = 0x46; // 'F'
+        private byte chsum = 0x00;
 
         private readonly Action<string, string> logAndAppend; // (direction, message in hex)
         private readonly Action<int> onChannelUpdate; // notify parsed current channel
@@ -84,35 +85,49 @@ namespace VHFControl
             msg[i++] = 0x4E; // PAR2, 'N'
             msg[i++] = FILL;    // 'F'
             msg[i++] = FILL;    // 'F'
-            msg[i++] = 0x18;	//makeChecksum(msg, i)? fixed value?
+            msg[i++] = 0x18;
+            //byte test = makeChecksum(msg, i-1); // 0x18;// 
+            //msg[i-1] = test;
             msg[i++] = ETX;
-            msg[i++] = 0x25;    // Playload1
-            msg[i++] = 0x03;    // Playload2
-            msg[i++] = 0x00;    // Playload3
+            //msg[i++] = 0x25;    // Playload1
+            //msg[i++] = 0x03;    // Playload2
+            //msg[i++] = 0x00;    // Playload3
 
             return msg;
         }
 
-        // Step.2. 상대 단말기에 본 장비가 원격 조정을 끝냈다는 메세지 생성
+        // Step.3. 상대 단말기에 본 장비가 원격 조정을 끝냈다는 메세지 생성
         public byte[] makeMsgLocal(byte id1, byte id2)
         {
             int i = 0;
-            byte[] msg = new byte[14];
+            byte[] msg = new byte[11];
 
             msg[i++] = STX;
             msg[i++] = FILL;    // 'F'
+            msg[i++] = 0x30;
             msg[i++] = FILL;    // 'F'
-            msg[i++] = 0x30;
-            msg[i++] = 0x30;
+            msg[i++] = FILL;    // 'F'
             msg[i++] = 0x43; // PAR1, 'C'
             msg[i++] = 0x4E; // PAR2, 'N'
-            msg[i++] = FILL;    // 'F'
-            msg[i++] = FILL;    // 'F'
-            msg[i++] = 0x18;	//makeChecksum(msg, i)? fixed value?
+            msg[i++] = 0x30;
+            msg[i++] = 0x31;
+            msg[i++] = chsum++;// makeChecksum(msg, i);
             msg[i++] = ETX;
-            msg[i++] = 0x25;    // Playload1
-            msg[i++] = 0x03;    // Playload2
-            msg[i++] = 0x00;    // Playload3
+
+            //msg[i++] = STX;
+            //msg[i++] = 0x02;
+            //msg[i++] = id1;
+            //msg[i++] = id2;
+            //msg[i++] = 0x46;
+            //msg[i++] = 0x46;
+            //msg[i++] = 0x4D;
+            //msg[i++] = 0x43;
+            //msg[i++] = 0x4E;
+            //msg[i++] = 0x30;
+            //msg[i++] = 0x31;
+            //msg[i++] = 0x36;
+            //msg[i++] = makeChecksum(msg, i);
+            //msg[i++] = 0x03;
 
             return msg;
         }

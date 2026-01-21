@@ -6,6 +6,9 @@ using System.Windows.Forms;
 using System.IO; // 추가
 using System.Collections.Generic; // 추가
 using System.Text; // for Encoding
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
 
 namespace VHFControl
 {
@@ -14,6 +17,7 @@ namespace VHFControl
         private const string UdpPacketPrefix = "VHF";
         private const string UdpPacketVersion = "1";
         private const string UdpNone = "-";
+        private const int DefaultUdpListenPort = 12345;
 
         private VHFSerial vhfSerial;
         private VHFControl controller;
@@ -529,9 +533,15 @@ namespace VHFControl
 
         private void buttonLocal_Click(object sender, EventArgs e)
         {
-            if (!checkComport()) return;
+            SetLocalVHF();
+        }
+
+        private bool SetLocalVHF()
+        {
+            if (!checkComport()) return false;
             byte id1, id2; getID(out id1, out id2);
             sendMessage(controller.makeMsgLocal(id1, id2));
+            return true;
         }
 
         private void SerialPort_DataReceived(object sender, SerialDataReceivedEventArgs e)
@@ -638,6 +648,86 @@ namespace VHFControl
             catch { }
         }
 
+        private void UpdateUdpListenStatusText()
+        {
+            try
+            {
+                if (textBox_udpListenStatus == null)
+                    return;
+
+                bool listening = false;
+                int port = 0;
+                try
+                {
+                    listening = udpTrans != null && udpTrans.IsListening;
+                    if (listening)
+                        port = udpTrans.ListeningPort;
+                }
+                catch { listening = false; port = 0; }
+
+                SafeInvoke(() =>
+                {
+                    try
+                    {
+                        textBox_udpListenStatus.Text = listening
+                            ? (port > 0 ? $"Listening ({port})" : "Listening")
+                            : "Not listening";
+                    }
+                    catch { }
+                });
+            }
+            catch { }
+        }
+
+        private void SetUdpStatusText(string text)
+        {
+            try
+            {
+                if (textBox_udpListenStatus == null)
+                    return;
+
+                SafeInvoke(() =>
+                {
+                    try { textBox_udpListenStatus.Text = text ?? string.Empty; }
+                    catch { }
+                });
+            }
+            catch { }
+        }
+
+        private bool TryParseIpPort(string input, out string ip, out int port)
+        {
+            ip = null;
+            port = DefaultUdpListenPort;
+
+            if (string.IsNullOrWhiteSpace(input))
+                return false;
+
+            input = input.Trim();
+            string hostPart = input;
+            string portPart = null;
+
+            int colonIdx = input.LastIndexOf(':');
+            if (colonIdx > 0)
+            {
+                hostPart = input.Substring(0, colonIdx).Trim();
+                portPart = input.Substring(colonIdx + 1).Trim();
+            }
+
+            if (!IPAddress.TryParse(hostPart, out _))
+                return false;
+
+            ip = hostPart;
+
+            if (!string.IsNullOrWhiteSpace(portPart))
+            {
+                if (!int.TryParse(portPart, out port) || port < 1 || port > 65535)
+                    return false;
+            }
+
+            return true;
+        }
+
         // --- Event handlers referenced by Designer (restore to keep build stable) ---
         private void Form1_Load(object sender, EventArgs e)
         {
@@ -646,6 +736,8 @@ namespace VHFControl
                 comboBoxBaud.SelectedIndex = 0;
                 RefreshPortList();
                 LoadRemoteIPList();
+                PopulateMyIpComboBox();
+                UpdateUdpListenStatusText();
                 if (dateTimePickerSchedule != null)
                     dateTimePickerSchedule.Value = DateTime.Now;
                 if (checkBoxScheduleEnable != null)
@@ -659,6 +751,7 @@ namespace VHFControl
         {
             try { vhfSerial.setPTTOnOff(true); } catch { }
             try { SaveRemoteIPList(); } catch { }
+            try { udpTrans?.StopListening(); } catch { }
         }
 
         private void button_search_Click(object sender, EventArgs e)
@@ -894,20 +987,19 @@ namespace VHFControl
                 listView_remoteIP.Items.Remove(item);
         }
 
-        private void button_openMyIP_Click(object sender, EventArgs e)
+        private async void button_openMyIP_Click(object sender, EventArgs e)
         {
-            string input = textBox_myIP.Text.Trim();
-
-            if (string.IsNullOrWhiteSpace(input) || !input.Contains(":"))
+            string input = string.Empty;
+            try
             {
-                MessageBox.Show("올바른 형식의 IP:포트를 입력하세요.", "입력 오류", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return;
+                // Allow user to optionally type ':port' in the combo box text area
+                input = (combobox_myIP.Text ?? string.Empty).Trim();
             }
+            catch { input = string.Empty; }
 
-            string[] parts = input.Split(':');
-            if (parts.Length != 2 || !System.Net.IPAddress.TryParse(parts[0], out _) || !int.TryParse(parts[1], out int port) || port < 1 || port > 65535)
+            if (!TryParseIpPort(input, out string ip, out int port))
             {
-                MessageBox.Show("올바른 형식의 IP:포트를 입력하세요.", "입력 오류", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                SetUdpStatusText($"Invalid IP or IP:port (default {DefaultUdpListenPort})");
                 return;
             }
 
@@ -921,17 +1013,78 @@ namespace VHFControl
 
                 if (!udpTrans.IsListening)
                 {
-                    Task.Run(() => udpTrans.StartListeningAsync(port));
-                    MessageBox.Show($"UDP 포트 {port}이(가) 열렸습니다.", "성공", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    SetUdpStatusText($"Opening UDP port {port}...");
+
+                    Task.Run(async () =>
+                    {
+                        try
+                        {
+                            await udpTrans.StartListeningAsync(port).ConfigureAwait(false);
+                        }
+                        catch (Exception ex)
+                        {
+                            SetUdpStatusText($"Open failed: {ex.Message}");
+                            return;
+                        }
+                        UpdateUdpListenStatusText();
+                    });
+
+                    SafeInvoke(() =>
+                    {
+                        try
+                        {
+                            if (combobox_myIP != null)
+                                combobox_myIP.Text = $"{ip}:{port}";
+                        }
+                        catch { }
+                    });
+
+                    UpdateUdpListenStatusText();
+                    Task.Run(async () =>
+                    {
+                        await Task.Delay(150).ConfigureAwait(false);
+                        UpdateUdpListenStatusText();
+                    });
                 }
                 else
                 {
-                    MessageBox.Show("이미 리스너가 실행 중입니다.", "정보", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    UpdateUdpListenStatusText();
+                    SetUdpStatusText($"Already listening ({udpTrans.ListeningPort})");
                 }
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"UDP 포트 열기 실패: {ex.Message}", "오류", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                SetUdpStatusText($"Open failed: {ex.Message}");
+            }
+        }
+
+        private void button_closeMyIP_Click(object sender, EventArgs e)
+        {
+            try
+            {
+                if (udpTrans == null)
+                    udpTrans = UDPTrans.Instance;
+
+                if (udpTrans != null && udpTrans.IsListening)
+                {
+                    int port = 0;
+                    try { port = udpTrans.ListeningPort; } catch { port = 0; }
+
+                    SetUdpStatusText(port > 0 ? $"Closing UDP port {port}..." : "Closing UDP...");
+
+                    try { udpTrans.StopListening(); } catch { }
+                    UpdateUdpListenStatusText();
+                    SetUdpStatusText(port > 0 ? $"Closed ({port})" : "Closed");
+                }
+                else
+                {
+                    UpdateUdpListenStatusText();
+                    SetUdpStatusText("Not listening");
+                }
+            }
+            catch (Exception ex)
+            {
+                SetUdpStatusText($"Close failed: {ex.Message}");
             }
         }
 
@@ -968,7 +1121,72 @@ namespace VHFControl
 
             VHFCall();
 
+            vhfSerial.Port.DtrEnable = false;
+
             VHFBroadcast();
+
+            vhfSerial.Port.DtrEnable = true;
+
+            SetLocalVHF();
+
+
+        }
+
+        private void PopulateMyIpComboBox()
+        {
+            if (combobox_myIP == null)
+                return;
+
+            try
+            {
+                var items = new List<string>();
+
+                foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (ni.OperationalStatus != OperationalStatus.Up)
+                        continue;
+                    if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback)
+                        continue;
+
+                    IPInterfaceProperties props;
+                    try { props = ni.GetIPProperties(); }
+                    catch { continue; }
+
+                    foreach (var u in props.UnicastAddresses)
+                    {
+                        if (u.Address.AddressFamily != AddressFamily.InterNetwork)
+                            continue;
+                        var ip = u.Address.ToString();
+                        if (string.IsNullOrWhiteSpace(ip))
+                            continue;
+                        if (ip.StartsWith("169.254.", StringComparison.Ordinal))
+                            continue;
+                        if (!items.Contains(ip))
+                            items.Add(ip);
+                    }
+                }
+
+                items.Sort(StringComparer.Ordinal);
+
+                SafeInvoke(() =>
+                {
+                    combobox_myIP.BeginUpdate();
+                    try
+                    {
+                        combobox_myIP.Items.Clear();
+                        foreach (var ip in items)
+                            combobox_myIP.Items.Add(ip);
+
+                        if (combobox_myIP.Items.Count > 0 && combobox_myIP.SelectedIndex < 0)
+                            combobox_myIP.SelectedIndex = 0;
+                    }
+                    finally
+                    {
+                        combobox_myIP.EndUpdate();
+                    }
+                });
+            }
+            catch { }
         }
     }
 }

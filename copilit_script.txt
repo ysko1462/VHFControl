@@ -252,4 +252,10 @@ VHF|1|<schedule>|<channel>|<msg1_b64>|<msg2_b64>
 
 serial_log.txt 로그 접근을 여러 곳에서 하는것 같아. 실행시 가끔 에러 메세지가 올라와
 
+textBox_myIP의 기능을 콤보박스로 바꿀꺼야. 내 pc의 ip를 검색해서 combobox로 보여줘. 콤보박스의 이름은 combobox_myIP야.
 
+combobox_myIP의 IP를 그냥 선택하면 기본포트인 12345를 디폴트로 넣어서 udp 소켓을 열어주고, 콜론 이후 포트번호를 쓰면 그 포트로 소켓을 열어줘. 리스닝 하는중인지 textbox로 표현해줘(컨트롤을 추가해서 만들어줘)
+
+UpdateUdpListenStatusText에서 UDP 포트를 열었는데도, Not listening이라고 표시되네. 수정해줘. 그리고 포트 닫기 버튼도 만들어서 포트를 닫는 기능도 추가해줘
+
+button_openMyIP, button_closeMyIP의 수행 결과(open, listen, close, 이미 오픈 등의 상태를 messagebox로 표현하지 말고, UDP 상태 텍스트박스(textBox_udpListenStatus)에 표현해줘
