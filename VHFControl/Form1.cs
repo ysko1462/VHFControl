@@ -908,7 +908,7 @@ namespace VHFControl
 
         private bool CalcStepChannel(int targetChannel, int currentChannel, out byte step, out byte direction)
         {
-            step = 0;
+            step = 1;
             direction = (byte)'+';
 
             try
@@ -946,8 +946,6 @@ namespace VHFControl
             }
             catch
             {
-                step = 0;
-                direction = 0;
                 return false;
             }
         }
@@ -999,6 +997,13 @@ namespace VHFControl
                 return;
             }
 
+            bool checkAck = true;
+            SafeInvoke(() =>
+            {
+                try { checkAck = checkBox_checkAck != null && checkBox_checkAck.Checked; }
+                catch { checkAck = true; }
+            });
+
             Task.Run(async () =>
             {
                 try
@@ -1006,26 +1011,33 @@ namespace VHFControl
                     if (!checkComport())
                         return;
 
-                    // current channel
-                    byte id1, id2; getID(out id1, out id2);
-                    var currentChannel = await controller.WaitForChannelResponseAsync(controller.makeMsgCur(id1, id2), 1000).ConfigureAwait(false);
-                    if (!currentChannel.HasValue)
+                    int currentChannelValue = 16;
+                    bool hasCurrent = false;
+
+                    // Try to query current channel (always attempt, but enforce only when checkAck==true)
+                    try
+                    {
+                        byte id1, id2; getID(out id1, out id2);
+                        var currentChannel = await controller.WaitForChannelResponseAsync(controller.makeMsgCur(id1, id2), checkAck ? 1000 : 400).ConfigureAwait(false);
+                        if (currentChannel.HasValue)
+                        {
+                            currentChannelValue = currentChannel.Value;
+                            hasCurrent = true;
+                        }
+                    }
+                    catch {}
+
+                    if (checkAck && !hasCurrent)
                     {
                         SafeInvoke(() => MessageBox.Show("현재 채널 응답을 받지 못했습니다."));
                         return;
                     }
 
-                    byte step, direction;
-                    bool ok = CalcStepChannel(targetChannel, currentChannel.Value, out step, out direction);
-                    if (!ok)
-                    {
+                    // If we don't know current channel and ack isn't required, we still proceed.
+                    // NOTE: In this case CalcStepChannel will use numeric diff fallback (current=16).
+                    bool moved = MoveChannelCore(currentChannelValue, targetChannel);
+                    if (!moved && checkAck)
                         SafeInvoke(() => MessageBox.Show("이동 채널을 계산하지 못합니다."));
-                        return;
-                    }
-
-                    var moveMessage = controller.makeMsgCh(id1, id2, direction, step);
-                    sendMessage(moveMessage);
-                    LogMessage("SEQ", $"채널 {currentChannel.Value}에서 {targetChannel}로 이동(step {step}, dir {(char)direction})");
                 }
                 catch
                 {
@@ -1273,6 +1285,28 @@ namespace VHFControl
                 });
             }
             catch { }
+        }
+
+        private bool MoveChannelCore(int currentChannel, int targetChannel)
+        {
+            try
+            {
+                byte id1, id2; getID(out id1, out id2);
+
+                byte step, direction;
+                bool ok = CalcStepChannel(targetChannel, currentChannel, out step, out direction);
+                if (!ok)
+                    LogMessage("SEQ", $"채널 이동 계산을 실패하였습니다.");
+
+                var moveMessage = controller.makeMsgCh(id1, id2, direction, step);
+                sendMessage(moveMessage);
+                LogMessage("SEQ", $"채널 {currentChannel}에서 {targetChannel}로 이동(step {step}, dir {(char)direction})");
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
         }
     }
 }

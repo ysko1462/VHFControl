@@ -76,6 +76,7 @@
             this.buttonBroadcast = new System.Windows.Forms.Button();
             this.buttonLocal = new System.Windows.Forms.Button();
             this.buttonChDown = new System.Windows.Forms.Button();
+            this.checkBox_checkAck = new System.Windows.Forms.CheckBox();
             this.SuspendLayout();
             // 
             // textBoxReceived
@@ -469,7 +470,7 @@
             // checkBoxScheduleEnable
             // 
             this.checkBoxScheduleEnable.AutoSize = true;
-            this.checkBoxScheduleEnable.Location = new System.Drawing.Point(760, 381);
+            this.checkBoxScheduleEnable.Location = new System.Drawing.Point(369, 382);
             this.checkBoxScheduleEnable.Margin = new System.Windows.Forms.Padding(3, 2, 3, 2);
             this.checkBoxScheduleEnable.Name = "checkBoxScheduleEnable";
             this.checkBoxScheduleEnable.Size = new System.Drawing.Size(94, 19);
@@ -546,11 +547,22 @@
             this.buttonChDown.Text = "채널 하향";
             this.buttonChDown.Click += new System.EventHandler(this.buttonChDown_Click);
             // 
+            // checkBox_checkAck
+            // 
+            this.checkBox_checkAck.AutoSize = true;
+            this.checkBox_checkAck.Location = new System.Drawing.Point(760, 376);
+            this.checkBox_checkAck.Name = "checkBox_checkAck";
+            this.checkBox_checkAck.Size = new System.Drawing.Size(129, 19);
+            this.checkBox_checkAck.TabIndex = 39;
+            this.checkBox_checkAck.Text = "장비 응답 확인";
+            this.checkBox_checkAck.UseVisualStyleBackColor = true;
+            // 
             // Form1
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(8F, 15F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.ClientSize = new System.Drawing.Size(1200, 746);
+            this.Controls.Add(this.checkBox_checkAck);
             this.Controls.Add(this.buttonLocal);
             this.Controls.Add(this.buttonBroadcast);
             this.Controls.Add(this.buttonGPIO);
@@ -638,6 +650,7 @@
         private System.Windows.Forms.Button buttonBroadcast;
         private System.Windows.Forms.Button buttonLocal;
         private System.Windows.Forms.Button buttonChDown;
+        private System.Windows.Forms.CheckBox checkBox_checkAck;
 
         #endregion
 

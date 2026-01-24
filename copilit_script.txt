@@ -259,3 +259,12 @@ combobox_myIP의 IP를 그냥 선택하면 기본포트인 12345를 디폴트로
 UpdateUdpListenStatusText에서 UDP 포트를 열었는데도, Not listening이라고 표시되네. 수정해줘. 그리고 포트 닫기 버튼도 만들어서 포트를 닫는 기능도 추가해줘
 
 button_openMyIP, button_closeMyIP의 수행 결과(open, listen, close, 이미 오픈 등의 상태를 messagebox로 표현하지 말고, UDP 상태 텍스트박스(textBox_udpListenStatus)에 표현해줘
+
+system.management를 참조 추가했어. RefreshPortList()에서 Comport를 검색하여 이름을 표출할때, combox의 기본 선택이, 컴포트 드라이버 중 prolific 드라이버를 선택하게 해줘
+
+
+buttonTest_Click() 메소드에서 listView_vhfCh 리스트의 item을 선택해도 "이동할 채널을 선택하세요" 메세지가 뜨고 있어.
+
+buttonTest_Click() 메소드에서 listView_vhfCh 리스트의 item을 선택해도 "이동할 채널을 선택하세요" 메세지가 뜨고 있어. focusitem 구현했지만 수정해서 selecteditem으로 구현해봐도 마찬가지야
+
+buttonTest_Click() 메소드를 리팩토링 하는데, 리스트뷰에서 채널을 읽는 구현은 놔두고, 채널을 이동하는 구현을 다른 메소드로 분리해줘. 분리하는 메소드에는 인자로 현재 채널과 이동할 채널을 입력 받고, 실제 채널로 이동하는 구현만 들어가는 거야. 이는 다른 버튼에서도 이를 사용하기 위함이기도 하고, 장비에서 현재 채널을 회신 받지 않고 강제로 이동시기기 위함이기도 해. 따라서 장비에서 회신이 없어도 작동이 되야 하고, 회신을 받아서 정확하게 동작할것인지, 장비 회신없이 강제로 이동할 것인지 사용자가 선택할 수 있게 "장비 회신 여부(예)" 체크 버튼을 UI에 둬서 그 값이 체크이면 장비 회신 값이 없으면 현재처럼 메세지 박스를 띄우고, 체크가 없으면 그냥 강제 동작할 것이야. UI의 체크박스까지 만들어서 구현해줘.
