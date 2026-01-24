@@ -9,6 +9,8 @@ using System.Text; // for Encoding
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Management;
+using System.Text.RegularExpressions;
 
 namespace VHFControl
 {
@@ -63,6 +65,8 @@ namespace VHFControl
         // in-memory channel list snapshot and lock for thread-safe access
         private List<int> vhfChannelList = new List<int>();
         private readonly object vhfChannelLock = new object();
+
+        private const string PreferredComIniPath = "comport.ini";
 
         private void SaveRemoteIPList()
         {
@@ -292,11 +296,71 @@ namespace VHFControl
             string[] ports = SerialPort.GetPortNames();
             Array.Sort(ports);
             comboBoxPort.Items.AddRange(ports);
-            if (ports.Length > 2)
-                comboBoxPort.SelectedIndex = 2;
+
+            if (ports.Length == 0)
+                return;
+
+            comboBoxPort.SelectedIndex = 0;
+
+            // Auto-detect Prolific / PL2303 device
+            string prolificPort = TryFindComPortByDeviceName("Prolific", "PL2303");
+            if (!string.IsNullOrWhiteSpace(prolificPort))
+            {
+                int idx = comboBoxPort.Items.IndexOf(prolificPort);
+                if (idx >= 0)
+                {
+                    comboBoxPort.SelectedIndex = idx;
+                    return;
+                }
+            }
         }
 
-        private void buttonOpen_Click(object sender, EventArgs e)
+        private static string TryFindComPortByDeviceName(params string[] keywords)
+        {
+            try
+            {
+                if (keywords == null || keywords.Length == 0)
+                    return null;
+
+                // Win32_PnPEntity.Name example: "Prolific USB-to-Serial Comm Port (COM3)"
+                using (var searcher = new ManagementObjectSearcher("SELECT Name FROM Win32_PnPEntity WHERE Name LIKE '%(COM%'") )
+                using (var results = searcher.Get())
+                {
+                    foreach (ManagementObject mo in results)
+                    {
+                        string name = mo["Name"] as string;
+                        if (string.IsNullOrWhiteSpace(name))
+                            continue;
+
+                        bool match = false;
+                        for (int i = 0; i < keywords.Length; i++)
+                        {
+                            var kw = keywords[i];
+                            if (!string.IsNullOrWhiteSpace(kw) && name.IndexOf(kw, StringComparison.OrdinalIgnoreCase) >= 0)
+                            {
+                                match = true;
+                                break;
+                            }
+                        }
+
+                        if (!match)
+                            continue;
+
+                        var m = Regex.Match(name, @"\((COM\d+)\)", RegexOptions.IgnoreCase);
+                        if (m.Success)
+                            return m.Groups[1].Value.ToUpperInvariant();
+                    }
+                }
+            }
+            catch
+            {
+                // ignore
+            }
+
+            return null;
+        }
+
+        private async void buttonOpen_Click(object sender, EventArgs e)
         {
             if (vhfSerial.IsOpen)
             {
@@ -320,6 +384,10 @@ namespace VHFControl
             {
                 vhfSerial.Open();
                 textBoxStatus.Text = $"포트 {vhfSerial.Port.PortName} opened, Baudrate: {vhfSerial.Port.BaudRate}";
+
+                await Task.Delay(100).ConfigureAwait(false);
+
+                vhfSerial.setPTTOnOff(false);   // 수신 모드 설정
             }
             catch (Exception ex)
             {
@@ -898,27 +966,45 @@ namespace VHFControl
 
         private void buttonTest_Click(object sender, EventArgs e)
         {
+            // Capture selection on UI thread first (button click steals focus -> FocusedItem becomes null)
+            int targetChannel = 0;
+            bool hasTarget = false;
+
+            SafeInvoke(() =>
+            {
+                try
+                {
+                    ListViewItem item = null;
+
+                    if (listView_vhfCh.SelectedItems != null && listView_vhfCh.SelectedItems.Count > 0)
+                        item = listView_vhfCh.SelectedItems[0];
+                    else if (listView_vhfCh.FocusedItem != null)
+                        item = listView_vhfCh.FocusedItem;
+
+                    if (item != null && int.TryParse(item.Text, out int ch))
+                    {
+                        targetChannel = ch;
+                        hasTarget = true;
+                    }
+                }
+                catch
+                {
+                    // ignore
+                }
+            });
+
+            if (!hasTarget)
+            {
+                try { MessageBox.Show("이동할 채널을 선택하세요."); } catch { }
+                return;
+            }
+
             Task.Run(async () =>
             {
                 try
                 {
                     if (!checkComport())
                         return;
-
-                    ListViewItem focusedItem = null;
-                    SafeInvoke(() => focusedItem = listView_vhfCh.FocusedItem);
-                    if (focusedItem == null)
-                    {
-                        SafeInvoke(() => MessageBox.Show("이동할 채널을 선택하세요."));
-                        return;
-                    }
-
-                    // target channel number
-                    if (!int.TryParse(focusedItem.Text, out int targetChannel))
-                    {
-                        SafeInvoke(() => MessageBox.Show("선택된 채널 번호가 올바르지 않습니다."));
-                        return;
-                    }
 
                     // current channel
                     byte id1, id2; getID(out id1, out id2);
@@ -1121,11 +1207,11 @@ namespace VHFControl
 
             VHFCall();
 
-            vhfSerial.Port.DtrEnable = false;
+            vhfSerial.setPTTOnOff(true);   // 송신 모드 설정
 
             VHFBroadcast();
 
-            vhfSerial.Port.DtrEnable = true;
+            vhfSerial.setPTTOnOff(false);   // 수신 모드 설정
 
             SetLocalVHF();
 

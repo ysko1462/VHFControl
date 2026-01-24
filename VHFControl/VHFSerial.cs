@@ -30,6 +30,7 @@ namespace VHFControl
             serialPort.DataBits = 8;
             serialPort.StopBits = StopBits.One;
             serialPort.Handshake = Handshake.None; // RTS/CTS 비활성화(수동 제어)
+            serialPort.DtrEnable = false;
         }
 
         public void setPTTOnOff(bool isRx)
